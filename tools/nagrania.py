@@ -13,10 +13,12 @@ OUT = Path(__file__).parent.parent / "app/src/main/res/raw"
 NUMBERS = ("zero jeden dwa trzy cztery pięć sześć siedem osiem dziewięć dziesięć jedenaście dwanaście trzynaście "
            "czternaście piętnaście szesnaście siedemnaście osiemnaście dziewiętnaście dwadzieścia").split()
 NUMBERS += ["dwadzieścia jeden", "dwadzieścia dwa"]
-CLIPS = {"idealnie": "Idealnie!", "dobrze": "Dobrze.", "rowno": "Bez zmian.", "slabo": "Słabo.", "za_ostro": "Za ostro.",
+CLIPS = {"idealnie": "Idealnie!", "dobrze": "Dobrze.", "rowno": "Bez zmian.", "slabo": "Słabo.", "za_ostro": "Za szybki wjazd.",
          "zapisany": "Zapisany.", "kolko": "Koniec kółka.", "polowa": "Połowa budżetu.", "limit": "Budżet wykorzystany.",
          "sucho": "Sucho.", "mokro": "Mokro.", "bloto": "Błoto.", "lod": "Lód.", "cofnieto": "Cofnięto.",
-         "wzorzec": "Wzorzec: ostatnie kółko."}
+         "wzorzec": "Wzorzec: ostatnie kółko.", "smielej_wjedz": "Śmielej wjedź.", "mniej_hamuj": "Mniej hamuj.",
+         "szybciej_wyjedz": "Szybciej wyjedź.", "za_duzo_sily": "Za dużo siły.", "do_poprawy": "Do poprawy:",
+         "gotowy": "Trener gotowy.", "nie_wybrano": "Nie wybrano."}
 CLIPS |= {f"n{i}": f"{word.capitalize()}." for i, word in enumerate(NUMBERS)}
 
 

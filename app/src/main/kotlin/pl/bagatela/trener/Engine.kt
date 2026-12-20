@@ -89,10 +89,11 @@ object Judge {
             Verdict.FIRST -> "Pierwszy zapisany przejazd."
             Verdict.SAME -> "Różnica za mała, żeby coś z niej wnioskować."
             Verdict.TOO_HOT -> "Szybszy wjazd nic nie dał. Zwolnij wcześniej i szybciej wyjedź."
-            Verdict.WEAK -> when {
-                out <= -1 -> "Strata na wyjeździe: wolniej niż ostatnio."
-                mid <= -1 -> "Za mocno zwolnione w środku zakrętu."
-                work >= 400 -> "Więcej wysiłku, a czas z tego nie skorzystał."
+            Verdict.WEAK -> when (cue(p, prev, verdict)) {
+                "smielej_wjedz" -> "Wolniejszy wjazd, a w środku nie odrobione. Śmielej wjedź."
+                "mniej_hamuj" -> "Za mocno zwolnione w środku zakrętu. Mniej hamuj."
+                "szybciej_wyjedz" -> "Strata na wyjeździe. Szybciej wyjedź."
+                "za_duzo_sily" -> "Więcej siły, a czas z tego nie skorzystał."
                 else -> "Wolniej niż ostatnio w całym zakręcie."
             }
             Verdict.GOOD, Verdict.IDEAL -> when {
@@ -101,6 +102,28 @@ object Judge {
                 work <= -400 -> "Podobny czas mniejszym wysiłkiem."
                 else -> "Szybciej niż ostatnio w całym zakręcie."
             }
+        }
+    }
+
+    /** Różnica prędkości, od której rada ma sens (km/h). */
+    const val CUE_KMH = 2.0
+
+    /**
+     * Krótka rada głosowa po zakręcie: co poprawić. Dla lepszych i równych przejazdów zwykła ocena.
+     * Kolejność: wjazd, środek, wyjazd, siła. Gdy przyczyny nie widać, zostaje „Słabo”.
+     */
+    fun cue(p: Pass, prev: Pass?, verdict: Verdict): String {
+        if (prev == null || verdict != Verdict.WEAK) return verdict.clip
+        val entry = (p.vIn - prev.vIn) * 3.6
+        val mid = if (p.vMin != null && prev.vMin != null) (p.vMin - prev.vMin) * 3.6 else 0.0
+        val exit = (p.vOut - prev.vOut) * 3.6
+        val work = if (p.work != null && prev.work != null) p.work - prev.work else 0.0
+        return when {
+            entry <= -CUE_KMH && mid >= entry - 1 -> "smielej_wjedz"
+            mid <= -CUE_KMH -> "mniej_hamuj"
+            exit <= -CUE_KMH -> "szybciej_wyjedz"
+            work >= 400 -> "za_duzo_sily"
+            else -> verdict.clip
         }
     }
 
@@ -176,8 +199,11 @@ class CornerTracker(private val corners: List<Corner>) {
                 val te = mix(before.t, now.t, f)
                 if (te > o.t + 1) {
                     open.remove(c.id)
-                    val work = if (o.power && hasPower) mix(before.energy, now.energy, f) - o.energy else null
-                    done += Pass(c.id, epochMs, te - o.t, o.v, mix(before.v, now.v, f), work, o.vMin)
+                    // Postój w zakręcie (pieszy, auto, upadek): przejazd nic nie mówi o technice.
+                    if (o.vMin >= STOP_MPS) {
+                        val work = if (o.power && hasPower) mix(before.energy, now.energy, f) - o.energy else null
+                        done += Pass(c.id, epochMs, te - o.t, o.v, mix(before.v, now.v, f), work, o.vMin)
+                    }
                 }
             }
         }
@@ -207,6 +233,7 @@ class CornerTracker(private val corners: List<Corner>) {
         const val MAX_GAP_S = 4.0
         const val MAX_CORNER_S = 35.0
         const val GATE_HALF_WIDTH_M = 15.0
+        const val STOP_MPS = 4.0 / 3.6
     }
 }
 
@@ -313,20 +340,35 @@ object Calibration {
 
 /** Zlicza oceny z jednego kółka i układa z nich podsumowanie po ostatnim zakręcie. */
 class LapSummary(private val lastCorner: Int) {
-    private val seen = LinkedHashMap<Int, Verdict>()
+    private class Seen(val verdict: Verdict, val balance: Double?, val cue: String)
+
+    private val seen = LinkedHashMap<Int, Seen>()
 
     /** Nazwy nagrań do odtworzenia po kolei albo null, gdy kółko trwa lub było niepełne. */
-    fun add(corner: Int, v: Verdict): List<String>? {
+    fun add(corner: Int, v: Verdict, balance: Double? = null, cue: String = v.clip): List<String>? {
         if (seen.keys.any { it >= corner }) seen.clear()
-        seen[corner] = v
+        seen[corner] = Seen(v, balance, cue)
         if (corner != lastCorner) return null
-        val result = if (seen.values.count { it != Verdict.FIRST } < lastCorner * 3 / 4) null else {
-            val good = seen.values.count { it == Verdict.GOOD || it == Verdict.IDEAL }
-            val weak = seen.values.count { it == Verdict.WEAK || it == Verdict.TOO_HOT }
-            listOf("kolko", "dobrze", "n$good", "slabo", "n$weak")
+        val result = if (seen.values.count { it.verdict != Verdict.FIRST } < lastCorner * 3 / 4) null else {
+            val good = seen.values.count { it.verdict == Verdict.GOOD || it.verdict == Verdict.IDEAL }
+            val weak = seen.values.count { it.verdict == Verdict.WEAK || it.verdict == Verdict.TOO_HOT }
+            listOf("kolko", "dobrze", "n$good", "slabo", "n$weak") + task()
         }
         seen.clear()
         return result
+    }
+
+    /** Jedno zadanie na następne kółko: zakręt z największą stratą i rada do niego. */
+    private fun task(): List<String> {
+        val (corner, worst) = seen.entries
+            .filter { (n, s) -> (s.verdict == Verdict.WEAK || s.verdict == Verdict.TOO_HOT) && n <= MAX_NUMBER }
+            .maxByOrNull { it.value.balance ?: 0.0 }?.toPair() ?: return emptyList()
+        return listOf("do_poprawy", "n$corner") + if (worst.cue == Verdict.WEAK.clip) emptyList() else listOf(worst.cue)
+    }
+
+    companion object {
+        /** Tyle liczb jest nagranych. */
+        const val MAX_NUMBER = 22
     }
 }
 

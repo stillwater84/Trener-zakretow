@@ -100,7 +100,7 @@ class EngineTest {
     @Test fun summaryAfterFullLapOnly() {
         val s = LapSummary(4)
         (1..3).forEach { assertNull(s.add(it, Verdict.GOOD)) }
-        assertEquals(listOf("kolko", "dobrze", "n3", "slabo", "n1"), s.add(4, Verdict.WEAK))
+        assertEquals(listOf("kolko", "dobrze", "n3", "slabo", "n1", "do_poprawy", "n4", "mniej_hamuj"), s.add(4, Verdict.WEAK, 2.0, "mniej_hamuj"))
         assertNull(s.add(4, Verdict.GOOD))
     }
 
@@ -128,5 +128,34 @@ class EngineTest {
         assertTrue(changes.all { it.second.condition == Condition.ICE })
         assertTrue(Calibration.firstTime(passes, Condition.ICE))
         assertTrue(Calibration.lastLap(passes, 2_000, Condition.ICE).isEmpty())
+    }
+
+    /** Słaby zakręt dostaje radę z tego, gdzie zginęła prędkość. */
+    @Test fun cues() {
+        val prev = Pass(1, 0, 14.0, 8.0, 8.0, 1500.0, 5.0)
+        fun cue(vIn: Double = 8.0, vMin: Double = 5.0, vOut: Double = 8.0, work: Double = 1500.0) =
+            Judge.cue(Pass(1, 1, 16.0, vIn, vOut, work, vMin), prev, Verdict.WEAK)
+        assertEquals("smielej_wjedz", cue(vIn = 7.0, vMin = 4.8))
+        assertEquals("mniej_hamuj", cue(vMin = 4.0))
+        assertEquals("mniej_hamuj", cue(vIn = 7.0, vMin = 3.5))
+        assertEquals("szybciej_wyjedz", cue(vOut = 7.0))
+        assertEquals("za_duzo_sily", cue(work = 2000.0))
+        assertEquals("slabo", cue())
+        assertEquals("dobrze", Judge.cue(prev, prev, Verdict.GOOD))
+        assertEquals("za_ostro", Judge.cue(prev, prev, Verdict.TOO_HOT))
+    }
+
+    /** Postój w zakręcie nie jest przejazdem. */
+    @Test fun stopInCornerIsIgnored() {
+        val t = CornerTracker(listOf(corner))
+        var d = -50.0
+        val passes = ArrayList<Pass>()
+        for (i in 0..80) {
+            val v = if (i in 15..25) 0.0 else 6.0
+            d += v
+            t.onSpeed(v)
+            passes += t.onLocation(51.0 + d / 110574.0, 17.0, i.toDouble(), 0L)
+        }
+        assertTrue(passes.isEmpty())
     }
 }

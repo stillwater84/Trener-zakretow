@@ -34,7 +34,7 @@ class MainActivity : Activity() {
         page.addView(header)
         val phones = if (Speaker.headphones(this)) "połączone" else "brak, połącz w ustawieniach Karoo"
         page.addView(ui.text("Słuchawki: $phones\nUsługa: ${if (Store.connected) "działa" else "czeka na Karoo"}", 15f, false))
-        button("Próba głosu") { speaker.say(listOf("idealnie", "dobrze", "rowno", "slabo", "za_ostro", "polowa", "limit")) }
+        button("Próba głosu") { speaker.say(listOf("gotowy", "dobrze", "rowno", "mniej_hamuj", "szybciej_wyjedz", "smielej_wjedz", "za_ostro", "za_duzo_sily")) }
         conditions()
         minutes()
         courses()

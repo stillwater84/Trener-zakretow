@@ -23,6 +23,7 @@ class TrenerExtension : KarooExtension("trener", BuildConfig.VERSION_NAME) {
     private lateinit var tracker: CornerTracker
     private lateinit var summaries: Map<Int, LapSummary>
     private var recording = false
+    private var paused = false
     private var planAt = -1e9
 
     override val types by lazy { listOf(CornerTile(extension), MinutesTile(extension)) + Condition.entries.map { ConditionTile(extension, it) } }
@@ -39,7 +40,10 @@ class TrenerExtension : KarooExtension("trener", BuildConfig.VERSION_NAME) {
 
         consumers += karoo.addConsumer { state: RideState ->
             worker.post {
+                val started = state is RideState.Recording && !recording && !paused
                 recording = state is RideState.Recording
+                paused = state is RideState.Paused
+                if (started) announce()
                 if (!recording) {
                     tracker.reset()
                     Store.saveHard(this, seconds())
@@ -85,12 +89,18 @@ class TrenerExtension : KarooExtension("trener", BuildConfig.VERSION_NAME) {
 
     private fun onLocation(here: OnLocationChanged, now: Double) {
         for (pass in tracker.onLocation(here.lat, here.lng, now, System.currentTimeMillis())) {
-            val verdict = Store.record(this, pass)
-            Log.i("Trener", "${Codec.line(pass)} ${verdict.label}")
-            speaker.say(listOf(verdict.clip))
+            val judged = Store.record(this, pass)
+            Log.i("Trener", "${Codec.line(pass)} ${judged.verdict.label} ${judged.clip}")
+            speaker.say(listOf(judged.clip))
             val course = Store.course(this, pass.corner)
-            summaries[course.index]?.add(course.number(pass.corner), verdict)?.let { speaker.say(it) }
+            summaries[course.index]?.add(course.number(pass.corner), judged.verdict, judged.balance, judged.clip)?.let { speaker.say(it) }
         }
+    }
+
+    /** Na początek jazdy: trener działa i z jakimi warunkami porównuje. */
+    private fun announce() {
+        val chosen = Store.conditionChosen(this)
+        speaker.say(listOf("gotowy", Store.condition(this).clip) + if (chosen) emptyList() else listOf("nie_wybrano"))
     }
 
     override fun onDestroy() {

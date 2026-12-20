@@ -10,6 +10,9 @@ import java.time.ZoneId
 /** Limit na dziś z Intervals. seconds = null, gdy plan nie ma limitu. */
 data class DayPlan(val name: String, val seconds: Int?)
 
+/** Ocena przejazdu: werdykt, nagranie do odtworzenia i bilans względem poprzedniego. */
+data class Judged(val verdict: Verdict, val clip: String, val balance: Double?)
+
 /** Ostatnia ocena pokazywana na kafelku. */
 data class CornerEvent(val corner: String, val verdict: Verdict, val balance: Double?, val at: Long)
 
@@ -60,17 +63,18 @@ object Store {
 
     /** Ocenia przejazd względem poprzedniego, dopisuje go do historii i zapisuje. */
     @Synchronized
-    fun record(context: Context, pass: Pass): Verdict {
+    fun record(context: Context, pass: Pass): Judged {
         val history = history(context)
         val condition = condition(context)
         val tagged = pass.copy(condition = condition)
         val before = history.of(pass.corner, condition)
         val verdict = Judge.judge(pass, before)
-        val balance = before.lastOrNull()?.let { Judge.balance(tagged, it) }
+        val prev = before.lastOrNull()
+        val balance = prev?.let { Judge.balance(tagged, it) }
         lastCorner = CornerEvent(course(context, pass.corner).title(pass.corner), verdict, balance, SystemClock.elapsedRealtime())
         history.add(tagged)
         saveHistory(context, history)
-        return verdict
+        return Judged(verdict, Judge.cue(tagged, prev, verdict), balance)
     }
 
     /** Warunki ustawione na dziś. Bez wyboru: sucho. */
