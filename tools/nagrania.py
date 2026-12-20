@@ -13,7 +13,7 @@ OUT = Path(__file__).parent.parent / "app/src/main/res/raw"
 NUMBERS = ("zero jeden dwa trzy cztery pięć sześć siedem osiem dziewięć dziesięć jedenaście dwanaście trzynaście "
            "czternaście piętnaście szesnaście siedemnaście osiemnaście dziewiętnaście dwadzieścia").split()
 NUMBERS += ["dwadzieścia jeden", "dwadzieścia dwa"]
-CLIPS = {"idealnie": "Idealnie!", "dobrze": "Dobrze.", "rowno": "Równo.", "slabo": "Słabo.", "za_ostro": "Za ostro.",
+CLIPS = {"idealnie": "Idealnie!", "dobrze": "Dobrze.", "rowno": "Bez zmian.", "slabo": "Słabo.", "za_ostro": "Za ostro.",
          "zapisany": "Zapisany.", "kolko": "Koniec kółka."}
 CLIPS |= {f"n{i}": f"{word.capitalize()}." for i, word in enumerate(NUMBERS)}
 

@@ -4,8 +4,8 @@ plugins {
 }
 
 // Przy każdej zmianie podnieś obie liczby, inaczej Karoo nie zobaczy aktualizacji.
-val numer = 1
-val wersja = "1.0"
+val numer = 2
+val wersja = "1.1"
 val repo = System.getenv("GITHUB_REPOSITORY") ?: "brak/trener-zakretow"
 
 android {

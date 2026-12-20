@@ -15,7 +15,7 @@ data class Pass(val corner: Int, val epochMs: Long, val seconds: Double, val vIn
 enum class Verdict(val clip: String, val label: String) {
     IDEAL("idealnie", "idealnie"),
     GOOD("dobrze", "dobrze"),
-    SAME("rowno", "równo"),
+    SAME("rowno", "bez zmian"),
     WEAK("slabo", "słabo"),
     TOO_HOT("za_ostro", "za ostro"),
     FIRST("zapisany", "zapisany"),
