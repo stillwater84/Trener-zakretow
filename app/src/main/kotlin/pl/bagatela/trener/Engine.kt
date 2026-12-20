@@ -29,8 +29,22 @@ data class Pass(
     val vOut: Double,
     val work: Double?,
     val vMin: Double? = null,
+    val condition: Condition = Condition.DRY,
 ) {
     val watts: Double? get() = work?.let { it / seconds }
+}
+
+/** Warunki na trasie. Każde mają osobne normy i rekordy. */
+enum class Condition(val code: Int, val label: String, val note: String, val clip: String) {
+    DRY(0, "Sucho", "", "sucho"),
+    WET(1, "Mokro", "", "mokro"),
+    MUD(2, "Błoto", "", "bloto"),
+    ICE(3, "Lód", "i śnieg", "lod"),
+    ;
+
+    companion object {
+        fun of(code: Int?) = entries.firstOrNull { it.code == code } ?: DRY
+    }
 }
 
 enum class Verdict(val clip: String, val label: String) {
@@ -207,12 +221,15 @@ object Codec {
 
     fun passes(text: String): List<Pass> = rows(text).mapNotNull { f ->
         runCatching {
-            Pass(f[0].toInt(), f[1].toLong(), f[2].toDouble(), f[3].toDouble(), f[4].toDouble(), f[5].toDoubleOrNull(), f.getOrNull(6)?.toDoubleOrNull())
+            Pass(
+                f[0].toInt(), f[1].toLong(), f[2].toDouble(), f[3].toDouble(), f[4].toDouble(), f[5].toDoubleOrNull(), f.getOrNull(6)?.toDoubleOrNull(),
+                Condition.of(f.getOrNull(7)?.toIntOrNull()),
+            )
         }.getOrNull()
     }
 
     fun line(p: Pass): String =
-        listOf(p.corner, p.epochMs, p.seconds.r(), p.vIn.r(), p.vOut.r(), p.work?.r() ?: "-", p.vMin?.r() ?: "-").joinToString(",")
+        listOf(p.corner, p.epochMs, p.seconds.r(), p.vIn.r(), p.vOut.r(), p.work?.r() ?: "-", p.vMin?.r() ?: "-", p.condition.code).joinToString(",")
 
     private fun Double.r() = Math.round(this * 1000) / 1000.0
 
@@ -237,23 +254,38 @@ class CornerStats(val passes: List<Pass>) {
     }
 }
 
-/** Pamięta 60 ostatnich przejazdów każdego zakrętu, a rekord zawsze. */
+/** Pamięta 60 ostatnich przejazdów każdego zakrętu w każdych warunkach, a rekord zawsze. */
 class History(initial: List<Pass>) {
-    private val byCorner = HashMap<Int, ArrayDeque<Pass>>()
+    private val byCorner = HashMap<Int, ArrayList<Pass>>()
 
     init {
         initial.forEach { add(it) }
     }
 
+    /** Wszystkie przejazdy zakrętu, od najstarszego. */
     fun of(corner: Int): List<Pass> = byCorner[corner]?.toList() ?: emptyList()
 
+    /** Przejazdy zakrętu w danych warunkach, od najstarszego. */
+    fun of(corner: Int, condition: Condition): List<Pass> = of(corner).filter { it.condition == condition }
+
+    fun all(): List<Pass> = byCorner.values.flatten()
+
     fun add(p: Pass) {
-        val q = byCorner.getOrPut(p.corner) { ArrayDeque() }
-        q.addLast(p)
-        while (q.size > KEEP) {
-            val record = q.minBy { it.seconds }
-            q.remove(if (q.first() === record) q[1] else q.first())
+        val list = byCorner.getOrPut(p.corner) { ArrayList() }
+        list.add(p)
+        list.sortBy { it.epochMs }
+        val same = list.filter { it.condition == p.condition }
+        if (same.size > KEEP) {
+            val record = same.minBy { it.seconds }
+            list.remove(if (same[0] === record) same[1] else same[0])
         }
+    }
+
+    /** Zamienia przejazd na inny (np. z nowymi warunkami). */
+    fun replace(old: Pass, new: Pass) {
+        val list = byCorner[old.corner] ?: return
+        val i = list.indexOfFirst { it === old }
+        if (i >= 0) list[i] = new
     }
 
     fun text(): String = byCorner.toSortedMap().values.flatten().joinToString("\n") { Codec.line(it) }
@@ -261,6 +293,22 @@ class History(initial: List<Pass>) {
     companion object {
         const val KEEP = 60
     }
+}
+
+/**
+ * Wybór warunków w trakcie dnia. Ostatnie kółko, czyli najnowszy przejazd każdego zakrętu
+ * od początku dnia albo od poprzedniego wyboru, dostaje nowe warunki i staje się wzorcem.
+ */
+object Calibration {
+    /** Zmiany do zrobienia: para (było, będzie). */
+    fun lastLap(passes: List<Pass>, since: Long, condition: Condition): List<Pair<Pass, Pass>> =
+        passes.filter { it.epochMs >= since }.groupBy { it.corner }.values
+            .map { list -> list.maxBy { it.epochMs } }
+            .filter { it.condition != condition }
+            .map { it to it.copy(condition = condition) }
+
+    /** Czy w tych warunkach był już jakiś przejazd przed tą zmianą. */
+    fun firstTime(passes: List<Pass>, condition: Condition) = passes.none { it.condition == condition }
 }
 
 /** Zlicza oceny z jednego kółka i układa z nich podsumowanie po ostatnim zakręcie. */

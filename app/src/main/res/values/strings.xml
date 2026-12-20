@@ -5,4 +5,9 @@
     <string name="zakret_opis">Miga po każdym zakręcie: zielony lepiej, szary bez zmian, czerwony gorzej</string>
     <string name="minuty">Mocne minuty</string>
     <string name="minuty_opis">Czas w strefach Z5–Z7 dzisiaj i limit z planu w Intervals</string>
+    <string name="warunki_sucho">Warunki: sucho</string>
+    <string name="warunki_mokro">Warunki: mokro</string>
+    <string name="warunki_bloto">Warunki: błoto</string>
+    <string name="warunki_lod">Warunki: lód i śnieg</string>
+    <string name="warunki_opis">Dotknij, żeby ustawić warunki dnia. Ostatnie kółko staje się wzorcem. Drugie dotknięcie w ciągu 10 s cofa.</string>
 </resources>

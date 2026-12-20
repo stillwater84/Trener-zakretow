@@ -1,6 +1,8 @@
 package pl.bagatela.trener
 
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
@@ -37,6 +39,9 @@ abstract class Tile(extension: String, typeId: String) : DataTypeImpl(extension,
     abstract fun sample(): Face
     abstract fun value(): Double
 
+    /** Co ma się stać po dotknięciu kafelka, albo null. */
+    open fun tap(context: Context): PendingIntent? = null
+
     override fun startStream(emitter: Emitter<StreamState>) {
         val handler = Handler(Looper.getMainLooper())
         val tick = object : Runnable {
@@ -61,7 +66,9 @@ abstract class Tile(extension: String, typeId: String) : DataTypeImpl(extension,
                 val face = if (config.preview) sample() else face(context, now)
                 // Karoo przyjmuje najwyżej jeden obraz na sekundę.
                 if (face != shown && now - sentAt >= 1000) {
-                    emitter.updateView(render(context, face, config.viewSize.first, config.viewSize.second))
+                    val views = render(context, face, config.viewSize.first, config.viewSize.second)
+                    if (!config.preview) tap(context)?.let { views.setOnClickPendingIntent(R.id.tlo, it) }
+                    emitter.updateView(views)
                     shown = face
                     sentAt = now
                 }
@@ -147,6 +154,38 @@ class MinutesTile(extension: String) : Tile(extension, "minuty") {
                 Budget.Level.NEAR -> Face(main, "zostało ${clock(left)}", Paints.AMBER, Color.BLACK, blink)
                 else -> Face(main, if (limit == 0) "dziś spokojnie" else "zostało ${clock(left)}", Paints.GREEN)
             }
+        }
+    }
+}
+
+/** Jeden z czterech kafelków warunków. Dotknięcie wybiera warunki na dziś, drugie w ciągu 10 s cofa. */
+class ConditionTile(extension: String, private val condition: Condition) : Tile(extension, "warunki_${condition.clip}") {
+    override fun face(context: Context, now: Long) =
+        face(condition, Store.conditionChosen(context) && Store.condition(context) == condition, now < Store.undoUntil(condition))
+
+    override fun sample() = face(condition, true, false)
+
+    override fun value() = condition.code.toDouble()
+
+    override fun tap(context: Context): PendingIntent = PendingIntent.getBroadcast(
+        context,
+        100 + condition.code,
+        Intent(context, TapReceiver::class.java).putExtra(TapReceiver.CONDITION, condition.code),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
+    companion object {
+        fun color(c: Condition) = when (c) {
+            Condition.DRY -> Color.rgb(196, 132, 0)
+            Condition.WET -> Color.rgb(20, 95, 200)
+            Condition.MUD -> Color.rgb(110, 68, 30)
+            Condition.ICE -> Color.rgb(0, 140, 175)
+        }
+
+        fun face(c: Condition, active: Boolean, undo: Boolean): Face = when {
+            undo -> Face(c.label, "dotknij: cofnij", color(c), blink = true)
+            active -> Face(c.label, if (c.note.isEmpty()) "dziś" else "${c.note} · dziś", color(c))
+            else -> Face(c.label, if (c.note.isEmpty()) "dotknij" else c.note, Paints.IDLE, Color.rgb(170, 170, 170))
         }
     }
 }

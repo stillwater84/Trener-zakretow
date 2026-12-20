@@ -5,6 +5,7 @@ import android.os.SystemClock
 import android.util.Log
 import java.io.File
 import java.time.LocalDate
+import java.time.ZoneId
 
 /** Limit na dziś z Intervals. seconds = null, gdy plan nie ma limitu. */
 data class DayPlan(val name: String, val seconds: Int?)
@@ -16,6 +17,7 @@ data class CornerEvent(val corner: String, val verdict: Verdict, val balance: Do
 object Store {
     private const val FILE = "przejazdy.csv"
     private const val DEFAULT_THRESHOLD = 299.25
+    const val UNDO_MS = 10_000L
     private var loadedCourses: List<Course>? = null
     private var loadedHistory: History? = null
     private var hard: HardTime? = null
@@ -27,6 +29,15 @@ object Store {
 
     @Volatile
     var lastCorner: CornerEvent? = null
+
+    /** Usługa podpina tu głos, żeby kafelki mogły potwierdzać dotknięcie. */
+    @Volatile
+    var say: ((List<String>) -> Unit)? = null
+
+    /** Ostatni wybór warunków, do cofnięcia przez 10 s. */
+    private class Choice(val condition: Condition, val at: Long, val before: Condition, val calibratedBefore: Long, val changes: List<Pair<Pass, Pass>>)
+
+    private var choice: Choice? = null
 
     /** Stan połączenia z Intervals do pokazania na ekranie. */
     @Volatile
@@ -51,11 +62,67 @@ object Store {
     @Synchronized
     fun record(context: Context, pass: Pass): Verdict {
         val history = history(context)
-        val before = history.of(pass.corner)
+        val condition = condition(context)
+        val tagged = pass.copy(condition = condition)
+        val before = history.of(pass.corner, condition)
         val verdict = Judge.judge(pass, before)
-        val balance = before.lastOrNull()?.let { Judge.balance(pass, it) }
+        val balance = before.lastOrNull()?.let { Judge.balance(tagged, it) }
         lastCorner = CornerEvent(course(context, pass.corner).title(pass.corner), verdict, balance, SystemClock.elapsedRealtime())
-        history.add(pass)
+        history.add(tagged)
+        saveHistory(context, history)
+        return verdict
+    }
+
+    /** Warunki ustawione na dziś. Bez wyboru: sucho. */
+    fun condition(context: Context): Condition {
+        val p = prefs(context)
+        return if (p.getString("warunki_dzien", "") == LocalDate.now().toString()) Condition.of(p.getInt("warunki", 0)) else Condition.DRY
+    }
+
+    /** Czy dziś ktoś już wybrał warunki. */
+    fun conditionChosen(context: Context) = prefs(context).getString("warunki_dzien", "") == LocalDate.now().toString()
+
+    /** Czas, w którym można jeszcze cofnąć ten wybór (ms od uruchomienia Karoo), albo 0. */
+    @Synchronized
+    fun undoUntil(condition: Condition): Long = choice?.takeIf { it.condition == condition }?.let { it.at + UNDO_MS } ?: 0
+
+    /**
+     * Dotknięcie kafelka warunków. Zwraca nagrania do odtworzenia.
+     * Ten sam kafelek w ciągu 10 s cofa wybór, inny w tym czasie poprawia pomyłkę.
+     */
+    @Synchronized
+    fun choose(context: Context, condition: Condition, now: Long = SystemClock.elapsedRealtime()): List<String> {
+        val recent = choice?.takeIf { now - it.at < UNDO_MS }
+        if (recent != null) {
+            undo(context, recent)
+            if (recent.condition == condition) return listOf("cofnieto")
+        }
+        val history = history(context)
+        val today = LocalDate.now()
+        val dayStart = today.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val p = prefs(context)
+        val before = condition(context)
+        val calibratedBefore = if (conditionChosen(context)) p.getLong("warunki_od", dayStart) else dayStart
+        val all = history.all()
+        val first = Calibration.firstTime(all, condition)
+        val changes = Calibration.lastLap(all, maxOf(dayStart, calibratedBefore), condition)
+        changes.forEach { (old, new) -> history.replace(old, new) }
+        saveHistory(context, history)
+        p.edit().putString("warunki_dzien", today.toString()).putInt("warunki", condition.code)
+            .putLong("warunki_od", System.currentTimeMillis()).apply()
+        choice = Choice(condition, now, before, calibratedBefore, changes)
+        return if (first && changes.isNotEmpty()) listOf(condition.clip, "wzorzec") else listOf(condition.clip)
+    }
+
+    private fun undo(context: Context, c: Choice) {
+        val history = history(context)
+        c.changes.forEach { (old, new) -> history.replace(new, old) }
+        saveHistory(context, history)
+        prefs(context).edit().putInt("warunki", c.before.code).putLong("warunki_od", c.calibratedBefore).apply()
+        choice = null
+    }
+
+    private fun saveHistory(context: Context, history: History) {
         try {
             val temp = File(context.filesDir, "$FILE.tmp")
             temp.writeText(history.text())
@@ -63,7 +130,6 @@ object Store {
         } catch (e: java.io.IOException) {
             Log.w("Trener", "Nie zapisano historii", e)
         }
-        return verdict
     }
 
     /** Sekundy w Z5–Z7 od początku dnia, razem ze wszystkich jazd. */
@@ -125,6 +191,13 @@ object Store {
 
     fun saveKey(context: Context, key: String?) {
         prefs(context).edit().putString("klucz", key).apply()
+    }
+
+    /** Do testów: zapomina wczytaną historię i ostatni wybór. */
+    @Synchronized
+    internal fun forget() {
+        loadedHistory = null
+        choice = null
     }
 
     fun asset(context: Context, name: String) = context.assets.open(name).bufferedReader().use { it.readText() }

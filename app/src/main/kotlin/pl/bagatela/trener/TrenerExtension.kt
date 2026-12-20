@@ -25,13 +25,14 @@ class TrenerExtension : KarooExtension("trener", BuildConfig.VERSION_NAME) {
     private var recording = false
     private var planAt = -1e9
 
-    override val types by lazy { listOf(CornerTile(extension), MinutesTile(extension)) }
+    override val types by lazy { listOf(CornerTile(extension), MinutesTile(extension)) + Condition.entries.map { ConditionTile(extension, it) } }
 
     override fun onCreate() {
         super.onCreate()
         thread = HandlerThread("trener").also { it.start() }
         worker = Handler(thread.looper)
         speaker = Speaker(this)
+        Store.say = { clips -> speaker.say(clips) }
         val courses = Store.courses(this)
         tracker = CornerTracker(courses.flatMap { it.corners })
         summaries = courses.associate { it.index to LapSummary(it.corners.size) }
@@ -96,6 +97,7 @@ class TrenerExtension : KarooExtension("trener", BuildConfig.VERSION_NAME) {
         consumers.forEach { karoo.removeConsumer(it) }
         karoo.disconnect()
         Store.connected = false
+        Store.say = null
         speaker.release()
         thread.quitSafely()
         super.onDestroy()
