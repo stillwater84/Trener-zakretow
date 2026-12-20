@@ -39,11 +39,12 @@ class ZakretActivity : Activity() {
         }
         val all = course.corners.map { it.id }
         val steps = LinearLayout(this).apply { setPadding(0, ui.dp(16), 0, 0) }
-        listOf("‹ poprzedni" to all.indexOf(id) - 1, "następny ›" to all.indexOf(id) + 1).forEach { (label, to) ->
+        val here = all.indexOf(id)
+        listOf("‹ $here" to here - 1, "${here + 2} ›" to here + 1).forEach { (label, to) ->
             steps.addView(
                 Button(this).apply {
-                    text = label
-                    textSize = 16f
+                    text = if (to in all.indices) label else ""
+                    textSize = 20f
                     isEnabled = to in all.indices
                     setOnClickListener { show(all[to]) }
                 },
@@ -85,13 +86,15 @@ class ZakretActivity : Activity() {
         line.addView(ui.text("${ui.num(p.seconds)} s", 18f, true), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         line.addView(ui.text(if (record) "rekord" else verdict.label, 18f, true, if (record) Paints.GREEN else ui.color(verdict)))
         page.addView(line)
-        val middle = p.vMin?.let { " → ${ui.num(it * 3.6)}" } ?: ""
+        val middle = p.vMin?.let { " → ${kmh(it)}" } ?: ""
         val power = p.watts?.let { " · ${Math.round(it)} W" } ?: ""
         page.addView(
-            ui.text("${ui.num(p.vIn * 3.6)}$middle → ${ui.num(p.vOut * 3.6)} km/h$power", 15f, false, Color.DKGRAY)
+            ui.text("${kmh(p.vIn)}$middle → ${kmh(p.vOut)} km/h$power", 15f, false, Color.DKGRAY)
                 .apply { setPadding(ui.dp(30), 0, 0, 0) },
         )
     }
+
+    private fun kmh(mps: Double) = Math.round(mps * 3.6)
 
     private fun day(p: Pass): LocalDate = Instant.ofEpochMilli(p.epochMs).atZone(ZoneId.systemDefault()).toLocalDate()
 

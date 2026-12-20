@@ -13,6 +13,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -21,6 +23,9 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
 import java.time.LocalDate
 
 /** Uruchamia ekrany i kafelki bez Karoo i zapisuje ich obrazki do app/build/podglad. */
@@ -72,7 +77,26 @@ class PodgladTest {
             val intent = Intent(context, ZakretActivity::class.java).putExtra(ZakretActivity.CORNER, id)
             save(page(Robolectric.buildActivity(ZakretActivity::class.java, intent).setup().get()), 480, null, "ekran_zakret_$id")
         }
-        save(page(Robolectric.buildActivity(PolaczActivity::class.java).setup().get()), 480, null, "ekran_polacz")
+    }
+
+    /** Strona do wklejenia klucza działa tylko przy otwartym ekranie i odrzuca śmieci. */
+    @Test fun keyPage() {
+        val screen = Robolectric.buildActivity(PolaczActivity::class.java).create().start()
+        save(page(screen.get()), 480, null, "ekran_polacz")
+        val address = "http://localhost:8080/"
+        val form = URL(address).readText()
+        File("build/podglad/strona.html").writeText(form)
+        assertTrue(form.contains("Developer Settings"))
+        val reply = (URL(address).openConnection() as HttpURLConnection).run {
+            requestMethod = "POST"
+            doOutput = true
+            outputStream.use { it.write("klucz=a%20b".toByteArray()) }
+            inputStream.bufferedReader().readText()
+        }
+        assertTrue(reply.contains("nie wygląda na klucz"))
+        assertNull(Store.key(context))
+        screen.stop()
+        assertThrows(IOException::class.java) { URL(address).readText() }
     }
 
     @Test fun planFromIntervals() {
