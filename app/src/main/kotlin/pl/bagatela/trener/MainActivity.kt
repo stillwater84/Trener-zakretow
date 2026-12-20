@@ -48,25 +48,29 @@ class MainActivity : Activity() {
     /** Warunki dnia: te same, co na kafelkach w profilu jazdy. */
     private fun conditions() {
         val now = Store.condition(this)
-        title("Warunki dziś: ${now.label.lowercase()}${if (Store.conditionChosen(this)) "" else " (nie wybrano)"}")
-        val row = LinearLayout(this)
-        for (c in Condition.entries) {
-            row.addView(
-                Button(this).apply {
-                    text = c.label
-                    textSize = 15f
-                    isAllCaps = false
-                    setTextColor(if (c == now) Color.WHITE else Color.BLACK)
-                    setBackgroundColor(if (c == now) ConditionTile.color(c) else Color.rgb(225, 225, 225))
-                    setOnClickListener {
-                        speaker.say(Store.choose(this@MainActivity, c))
-                        onResume()
-                    }
-                },
-                LinearLayout.LayoutParams(0, ui.dp(52), 1f).apply { setMargins(ui.dp(2), 0, ui.dp(2), 0) },
-            )
+        title("Warunki dziś: ${now.label.lowercase()}")
+        if (!Store.conditionChosen(this)) page.addView(ui.text("Nie wybrano, liczę jako sucho.", 14f, false, Color.DKGRAY))
+        for (pair in Condition.entries.chunked(2)) {
+            val row = LinearLayout(this).apply { setPadding(0, ui.dp(3), 0, ui.dp(3)) }
+            for (c in pair) {
+                row.addView(
+                    Button(this).apply {
+                        text = if (c.note.isEmpty()) c.label else "${c.label} ${c.note}"
+                        textSize = 17f
+                        isAllCaps = false
+                        setPadding(0, 0, 0, 0)
+                        setTextColor(if (c == now) Color.WHITE else Color.BLACK)
+                        setBackgroundColor(if (c == now) ConditionTile.color(c) else Color.rgb(225, 225, 225))
+                        setOnClickListener {
+                            speaker.say(Store.choose(this@MainActivity, c))
+                            onResume()
+                        }
+                    },
+                    LinearLayout.LayoutParams(0, ui.dp(52), 1f).apply { setMargins(ui.dp(3), 0, ui.dp(3), 0) },
+                )
+            }
+            page.addView(row)
         }
-        page.addView(row)
         page.addView(
             ui.text(
                 "Wybór robi z ostatniego kółka wzorzec. Ten sam przycisk w ciągu 10 s cofa. " +
