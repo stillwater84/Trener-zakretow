@@ -46,9 +46,55 @@ class EngineTest {
     }
 
     @Test fun historySurvivesSaving() {
-        val h = History(List(14) { pass(it.toDouble()) })
-        assertEquals(10, h.of(1).size)
+        val h = History(List(80) { pass(if (it == 3) 5.0 else 20.0 + it) })
+        assertEquals(60, h.of(1).size)
+        assertEquals("rekord zostaje", 5.0, h.of(1).minOf { it.seconds }, 0.0)
+        assertEquals(99.0, h.of(1).last().seconds, 0.0)
         assertEquals(h.of(1), Codec.passes(h.text()))
+        // Zapis z wersji 1.x, bez najniższej prędkości.
+        assertNull(Codec.passes("1,0,16.79,5.11,5.22,2940").single().vMin)
+    }
+
+    /** Ćwiczenie jednego zakrętu: w tę stronę liczy każdy przejazd, powrót pomija. */
+    @Test fun practisingOneCornerBackAndForth() {
+        val t = CornerTracker(listOf(corner))
+        var i = 0
+        val passes = ArrayList<Pass>()
+        repeat(5) {
+            for (d in (-60..140 step 5).toList() + (140 downTo -60 step 5).toList()) {
+                t.onSpeed(5.0)
+                passes += t.onLocation(51.0 + d / 110574.0, 17.0, (i++).toDouble(), 0L)
+            }
+        }
+        assertEquals(5, passes.size)
+        passes.forEach { assertEquals(16.0, it.seconds, 0.1) }
+    }
+
+    @Test fun normAndRecord() {
+        val s = CornerStats(listOf(15.0, 12.0, 14.0, 13.0).map { pass(it) })
+        assertEquals(13.5, s.norm!!, 1e-9)
+        assertEquals(12.0, s.record.seconds, 0.0)
+        assertNull(CornerStats(List(2) { pass(9.0) }).norm)
+    }
+
+    @Test fun hardTimeCountsSecondsAboveThreshold() {
+        val h = HardTime()
+        for (t in 0..120) h.onPower(if (t % 2 == 0) 400.0 else 200.0, t.toDouble(), 299.25, recording = true)
+        assertEquals(60.0, h.seconds, 0.01)
+        h.onPower(400.0, 121.0, 299.25, recording = false)
+        h.onPower(400.0, 122.0, 299.25, recording = false)
+        assertEquals("pauza nie liczy", 61.0, h.seconds, 0.01 + 1.0)
+    }
+
+    @Test fun budgetFromPlan() {
+        assertEquals(180, Budget.seconds("Grupa Z2 ~2 h · Z5+ ≤3 min", "BUDŻET: Z5–Z7 ≤ 3:00 · IF ≤ 0,70 · TSS ~100"))
+        assertEquals(0, Budget.seconds("Test opon", "BUDŻET: Z5–Z7 ≤ 0:00 · IF ≤ 0,65"))
+        assertEquals(300, Budget.seconds("Grupa · Z5+ ≤5 min", ""))
+        assertNull(Budget.seconds("Wyścig", "Rozgrzewka"))
+        assertEquals("polowa", Budget.clip(89.0, 90.0, 180))
+        assertEquals("limit", Budget.clip(179.0, 180.0, 180))
+        assertNull(Budget.clip(100.0, 101.0, 180))
+        assertNull(Budget.clip(5.0, 6.0, 0))
     }
 
     @Test fun summaryAfterFullLapOnly() {

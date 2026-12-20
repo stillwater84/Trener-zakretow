@@ -29,10 +29,25 @@ else
   $py tools/nagrania.py espeak
 fi
 
+read -r _ wersja < app/wersja.txt
+tag="v$GITHUB_RUN_NUMBER"
+
+# Wersja z dopiskiem „-proba” ma tylko obrazki i dziennik. Karoo jej nie widzi.
+if [[ "$wersja" == *-* ]]; then
+  gradle --no-daemon testReleaseUnitTest assembleRelease manifestKaroo --continue > dziennik.txt 2>&1 || echo "NIEUDANE" >> dziennik.txt
+  tar czf podglad.tgz dziennik.txt $(ls -d app/build/podglad app/build/test-results app/build/outputs/apk/release/app-release.apk 2>/dev/null)
+  gh release create "$tag" podglad.tgz --prerelease --title "Próba $wersja" --notes "Wersja robocza, nie do instalacji."
+  exit 0
+fi
+
 gradle --no-daemon testReleaseUnitTest assembleRelease manifestKaroo
 
 cp app/build/outputs/apk/release/app-release.apk trener-zakretow.apk
 cp app/build/karoo/manifest.json manifest.json
-gh release create "v$GITHUB_RUN_NUMBER" trener-zakretow.apk manifest.json \
-  --title "Trener zakrętów, wydanie $GITHUB_RUN_NUMBER" \
+gh release create "$tag" trener-zakretow.apk manifest.json \
+  --title "Osobisty trener $wersja" \
   --notes "Na iPhonie przytrzymaj plik trener-zakretow.apk, wybierz Udostępnij, a potem Hammerhead."
+
+# Sprzątanie wersji roboczych.
+gh release list --limit 50 --json tagName,isPrerelease --jq '.[] | select(.isPrerelease) | .tagName' |
+  while read -r old; do gh release delete "$old" --cleanup-tag --yes; done

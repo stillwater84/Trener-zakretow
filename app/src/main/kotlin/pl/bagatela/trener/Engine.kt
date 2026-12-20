@@ -9,8 +9,29 @@ data class Gate(val lat: Double, val lng: Double, val heading: Double)
 
 data class Corner(val id: Int, val start: Gate, val end: Gate)
 
-/** Jeden przejazd zakrętu. Prędkości w m/s, praca w dżulach (null = brak pomiaru mocy). */
-data class Pass(val corner: Int, val epochMs: Long, val seconds: Double, val vIn: Double, val vOut: Double, val work: Double?)
+/** Trasa nazwana od wyścigu. Zakręty kolejnych tras mają w historii numery 1–99, 101–199 i tak dalej. */
+data class Course(val index: Int, val name: String, val place: String, val file: String, val corners: List<Corner> = emptyList()) {
+    fun number(corner: Int) = corner - index * STEP
+
+    fun title(corner: Int) = "$name ${number(corner)}"
+
+    companion object {
+        const val STEP = 100
+    }
+}
+
+/** Jeden przejazd zakrętu. Prędkości w m/s, praca w dżulach (null = brak pomiaru mocy), vMin = najwolniejsze miejsce. */
+data class Pass(
+    val corner: Int,
+    val epochMs: Long,
+    val seconds: Double,
+    val vIn: Double,
+    val vOut: Double,
+    val work: Double?,
+    val vMin: Double? = null,
+) {
+    val watts: Double? get() = work?.let { it / seconds }
+}
 
 enum class Verdict(val clip: String, val label: String) {
     IDEAL("idealnie", "idealnie"),
@@ -31,6 +52,7 @@ object Judge {
     const val JOULES_PER_SECOND = 400.0
     const val THRESHOLD_S = 1.5
     const val HOT_ENTRY_MPS = 3.0 / 3.6
+    const val RECENT = 10
 
     fun cost(p: Pass, usePower: Boolean): Double {
         val work = p.work
@@ -38,16 +60,46 @@ object Judge {
         return p.seconds + (work + 0.5 * MASS_KG * (p.vIn * p.vIn - p.vOut * p.vOut)) / JOULES_PER_SECOND
     }
 
+    /** Bilans w sekundach względem poprzedniego przejazdu, z wliczonym wysiłkiem. Minus = lepiej. */
+    fun balance(p: Pass, prev: Pass): Double {
+        val power = p.work != null && prev.work != null
+        return cost(p, power) - cost(prev, power)
+    }
+
+    /** Jedno zdanie o tym, skąd wzięła się ocena. */
+    fun reason(p: Pass, prev: Pass, verdict: Verdict): String {
+        val out = (p.vOut - prev.vOut) * 3.6
+        val mid = if (p.vMin != null && prev.vMin != null) (p.vMin - prev.vMin) * 3.6 else 0.0
+        val work = if (p.work != null && prev.work != null) p.work - prev.work else 0.0
+        return when (verdict) {
+            Verdict.FIRST -> "Pierwszy zapisany przejazd."
+            Verdict.SAME -> "Różnica za mała, żeby coś z niej wnioskować."
+            Verdict.TOO_HOT -> "Szybszy wjazd nic nie dał. Zwolnij wcześniej i szybciej wyjedź."
+            Verdict.WEAK -> when {
+                out <= -1 -> "Strata na wyjeździe: wolniej niż ostatnio."
+                mid <= -1 -> "Za mocno zwolnione w środku zakrętu."
+                work >= 400 -> "Więcej wysiłku, a czas z tego nie skorzystał."
+                else -> "Wolniej niż ostatnio w całym zakręcie."
+            }
+            Verdict.GOOD, Verdict.IDEAL -> when {
+                out >= 1 -> "Zysk na wyjeździe: szybciej niż ostatnio."
+                mid >= 1 -> "Więcej prędkości zachowane w środku zakrętu."
+                work <= -400 -> "Podobny czas mniejszym wysiłkiem."
+                else -> "Szybciej niż ostatnio w całym zakręcie."
+            }
+        }
+    }
+
     /** history: wcześniejsze przejazdy tego zakrętu, od najstarszego. */
     fun judge(p: Pass, history: List<Pass>): Verdict {
         val prev = history.lastOrNull() ?: return Verdict.FIRST
         val power = p.work != null && prev.work != null
-        val diff = cost(p, power) - cost(prev, power)
+        val diff = balance(p, prev)
         val dt = p.seconds - prev.seconds
         if (diff >= THRESHOLD_S && p.vIn - prev.vIn >= HOT_ENTRY_MPS && dt > -0.7) return Verdict.TOO_HOT
         if (diff >= THRESHOLD_S) return Verdict.WEAK
         if (diff > -THRESHOLD_S) return Verdict.SAME
-        val comparable = history.filter { !power || it.work != null }
+        val comparable = history.takeLast(RECENT).filter { !power || it.work != null }
         val best = comparable.minOf { cost(it, power) }
         return if (comparable.size >= 3 && cost(p, power) < best) Verdict.IDEAL else Verdict.GOOD
     }
@@ -56,7 +108,7 @@ object Judge {
 /** Dostaje pozycję, prędkość i moc na żywo, oddaje gotowe przejazdy zakrętów. */
 class CornerTracker(private val corners: List<Corner>) {
     private class Sample(val t: Double, val lat: Double, val lng: Double, val v: Double, val energy: Double)
-    private class Open(val t: Double, val v: Double, val energy: Double, val power: Boolean)
+    private class Open(val t: Double, val v: Double, val energy: Double, val power: Boolean, var vMin: Double)
 
     private var last: Sample? = null
     private var prevV = -1.0
@@ -99,10 +151,11 @@ class CornerTracker(private val corners: List<Corner>) {
         val done = ArrayList<Pass>()
         for (c in corners) {
             open[c.id]?.let { o ->
+                o.vMin = minOf(o.vMin, smooth)
                 if (t - o.t > MAX_CORNER_S) open.remove(c.id)
             }
             crossing(c.start, before, now)?.let { f ->
-                open[c.id] = Open(mix(before.t, now.t, f), mix(before.v, now.v, f), mix(before.energy, now.energy, f), hasPower)
+                open[c.id] = Open(mix(before.t, now.t, f), mix(before.v, now.v, f), mix(before.energy, now.energy, f), hasPower, smooth)
             }
             val o = open[c.id] ?: continue
             crossing(c.end, before, now)?.let { f ->
@@ -110,7 +163,7 @@ class CornerTracker(private val corners: List<Corner>) {
                 if (te > o.t + 1) {
                     open.remove(c.id)
                     val work = if (o.power && hasPower) mix(before.energy, now.energy, f) - o.energy else null
-                    done += Pass(c.id, epochMs, te - o.t, o.v, mix(before.v, now.v, f), work)
+                    done += Pass(c.id, epochMs, te - o.t, o.v, mix(before.v, now.v, f), work, o.vMin)
                 }
             }
         }
@@ -145,19 +198,21 @@ class CornerTracker(private val corners: List<Corner>) {
 
 /** Zakręty trasy oraz ostatnie przejazdy każdego z nich, w zwykłym tekście. */
 object Codec {
-    fun corners(text: String): List<Corner> = rows(text).map { f ->
+    fun courses(text: String): List<Course> = rows(text).map { Course(it[0].toInt(), it[1], it[2], it[3]) }
+
+    fun corners(text: String, course: Int = 0): List<Corner> = rows(text).map { f ->
         val d = f.drop(1).map { it.toDouble() }
-        Corner(f[0].toInt(), Gate(d[0], d[1], d[2]), Gate(d[3], d[4], d[5]))
+        Corner(f[0].toInt() + course * Course.STEP, Gate(d[0], d[1], d[2]), Gate(d[3], d[4], d[5]))
     }
 
     fun passes(text: String): List<Pass> = rows(text).mapNotNull { f ->
         runCatching {
-            Pass(f[0].toInt(), f[1].toLong(), f[2].toDouble(), f[3].toDouble(), f[4].toDouble(), f[5].toDoubleOrNull())
+            Pass(f[0].toInt(), f[1].toLong(), f[2].toDouble(), f[3].toDouble(), f[4].toDouble(), f[5].toDoubleOrNull(), f.getOrNull(6)?.toDoubleOrNull())
         }.getOrNull()
     }
 
     fun line(p: Pass): String =
-        listOf(p.corner, p.epochMs, p.seconds.r(), p.vIn.r(), p.vOut.r(), p.work?.r() ?: "-").joinToString(",")
+        listOf(p.corner, p.epochMs, p.seconds.r(), p.vIn.r(), p.vOut.r(), p.work?.r() ?: "-", p.vMin?.r() ?: "-").joinToString(",")
 
     private fun Double.r() = Math.round(this * 1000) / 1000.0
 
@@ -165,7 +220,24 @@ object Codec {
         text.lineSequence().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }.map { it.split(",") }.toList()
 }
 
-/** Pamięta 10 ostatnich przejazdów każdego zakrętu. Stare wypadają same. */
+/** Norma, rekord i przejazdy z podziałem na dni. */
+class CornerStats(val passes: List<Pass>) {
+    val last = passes.last()
+    val prev = passes.getOrNull(passes.size - 2)
+    val verdicts = passes.indices.map { Judge.judge(passes[it], passes.take(it)) }
+    val verdict = verdicts.last()
+    val balance = prev?.let { Judge.balance(last, it) }
+
+    /** Najkrótszy czas ze wszystkich zapisanych przejazdów. */
+    val record = passes.minBy { it.seconds }
+
+    /** Środkowy czas z ostatnich 10 przejazdów, od trzech w górę. */
+    val norm: Double? = passes.takeLast(Judge.RECENT).map { it.seconds }.sorted().let {
+        if (it.size < 3) null else (it[it.size / 2] + it[(it.size - 1) / 2]) / 2
+    }
+}
+
+/** Pamięta 60 ostatnich przejazdów każdego zakrętu, a rekord zawsze. */
 class History(initial: List<Pass>) {
     private val byCorner = HashMap<Int, ArrayDeque<Pass>>()
 
@@ -178,13 +250,16 @@ class History(initial: List<Pass>) {
     fun add(p: Pass) {
         val q = byCorner.getOrPut(p.corner) { ArrayDeque() }
         q.addLast(p)
-        while (q.size > KEEP) q.removeFirst()
+        while (q.size > KEEP) {
+            val record = q.minBy { it.seconds }
+            q.remove(if (q.first() === record) q[1] else q.first())
+        }
     }
 
     fun text(): String = byCorner.toSortedMap().values.flatten().joinToString("\n") { Codec.line(it) }
 
     companion object {
-        const val KEEP = 10
+        const val KEEP = 60
     }
 }
 
@@ -204,5 +279,56 @@ class LapSummary(private val lastCorner: Int) {
         }
         seen.clear()
         return result
+    }
+}
+
+/** Sekundy mocnej jazdy (Z5–Z7), liczone tak jak w Intervals: każda sekunda z mocą powyżej progu. */
+class HardTime(var seconds: Double = 0.0) {
+    private var lastAt = -1e9
+    private var lastWatts = 0.0
+
+    /** Zwraca true, gdy czas urósł. */
+    fun onPower(watts: Double?, now: Double, threshold: Double, recording: Boolean): Boolean {
+        val dt = minOf(now - lastAt, MAX_HOLD_S)
+        val grows = recording && lastWatts > threshold && dt > 0
+        if (grows) seconds += dt
+        lastAt = now
+        lastWatts = if (recording) watts ?: 0.0 else 0.0
+        return grows
+    }
+
+    companion object {
+        const val MAX_HOLD_S = 3.0
+    }
+}
+
+/** Limit mocnych minut zapisany w planie. */
+object Budget {
+    /** Limit zero (np. po infekcji) nie ma krzyczeć od jednej mocniejszej sekundy. */
+    const val MIN_ALARM_S = 30
+
+    private val inText = Regex("Z5\\s*[–—-]\\s*Z7\\s*≤\\s*(\\d+):(\\d{2})")
+    private val inName = Regex("Z5\\+\\s*≤\\s*(\\d+)\\s*min")
+    private val old = Regex("(\\d+)\\s*mocnych minut")
+
+    fun seconds(name: String, description: String): Int? {
+        inText.find(description)?.let { return it.groupValues[1].toInt() * 60 + it.groupValues[2].toInt() }
+        return (inName.find(name) ?: old.find(description))?.let { it.groupValues[1].toInt() * 60 }
+    }
+
+    enum class Level { NONE, OK, NEAR, OVER }
+
+    fun level(used: Double, limit: Int?): Level {
+        if (limit == null) return Level.NONE
+        val alarm = maxOf(limit, MIN_ALARM_S)
+        return if (used >= alarm) Level.OVER else if (limit > 0 && used >= 0.8 * limit) Level.NEAR else Level.OK
+    }
+
+    /** Nagranie do odtworzenia, gdy właśnie minięto połowę albo cały limit. */
+    fun clip(before: Double, after: Double, limit: Int?): String? {
+        if (limit == null) return null
+        val alarm = maxOf(limit, MIN_ALARM_S).toDouble()
+        if (before < alarm && after >= alarm) return "limit"
+        return if (limit >= 120 && before < limit / 2.0 && after >= limit / 2.0) "polowa" else null
     }
 }
