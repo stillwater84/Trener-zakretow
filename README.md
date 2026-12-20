@@ -1,19 +1,23 @@
-# Trener zakrętów
+# Osobisty trener
 
-Dodatek do Hammerhead Karoo 3. Zaraz po każdym z 22 zakrętów Bagateli mówi, jak poszedł w porównaniu z poprzednim przejazdem.
+Dodatek do Hammerhead Karoo 3. Po każdym znanym zakręcie mówi w słuchawkach i pokazuje kolorem na kafelku, jak poszedł w porównaniu z poprzednim przejazdem. Liczy też mocne minuty i porównuje je z limitem z planu w Intervals.
 
-| Słowo | Co znaczy |
-|---|---|
-| idealnie | lepiej niż poprzednio i najlepiej z ostatnich 10 przejazdów |
-| dobrze | wyraźnie lepiej niż poprzednio |
-| bez zmian | bez wyraźnej różnicy |
-| słabo | wyraźnie gorzej niż poprzednio |
-| za ostro | wjazd szybszy o co najmniej 3 km/h, ale bez zysku |
+| Słowo | Kolor | Co znaczy |
+|---|---|---|
+| idealnie | zielony | lepiej niż poprzednio i najlepiej z ostatnich 10 przejazdów |
+| dobrze | zielony | wyraźnie lepiej niż poprzednio |
+| bez zmian | szary | bez wyraźnej różnicy |
+| słabo | czerwony | wyraźnie gorzej niż poprzednio |
+| za ostro | czerwony | wjazd szybszy o co najmniej 3 km/h, ale bez zysku |
 
-**Jak liczy:** koszt zakrętu = czas + (praca na pedałach + energia ruchu na wjeździe − na wyjeździe) / 400 J. Liczy się odcinek od 45 m przed zakrętem do 35 m za nim. Próg oceny to 1,5 s. Bez pomiaru mocy porównywany jest sam czas.
+**Bilans zakrętu:** czas + (praca na pedałach + energia ruchu na wjeździe − na wyjeździe) / 400 J. Liczy się odcinek od 45 m przed zakrętem do 35 m za nim, tylko w kierunku trasy. Próg oceny to 1,5 s. Bez pomiaru mocy porównywany jest sam czas.
 
-**Instalacja:** w Releases przytrzymaj `trener-zakretow.apk`, wybierz Udostępnij i aplikację Hammerhead. Potem połącz słuchawki: Karoo → Settings → Bluetooth Audio.
+**Mocne minuty:** czas z mocą w strefach Z5–Z7 od początku dnia. Limit pochodzi z linii „BUDŻET: Z5–Z7 ≤ m:ss” w opisie treningu. Klucz do Intervals zostaje tylko w pamięci Karoo.
 
-**Aktualizacja:** na Karoo w szczegółach aplikacji, a gdyby się nie pojawiła, tak samo jak instalacja. Zapisane przejazdy zostają.
+**Trasy** nazywają się od wyścigów, bo w jednym miejscu bywa ich kilka. Lista jest w `app/src/main/assets/trasy.csv`.
+
+**Instalacja:** w Releases przytrzymaj `trener-zakretow.apk`, wybierz Udostępnij i aplikację Hammerhead. Kolejne wersje Karoo pobiera samo.
+
+**Nowa wersja:** podnieś obie liczby w `app/wersja.txt`. Dopisek `-proba` robi wydanie tylko z obrazkami ekranów, którego Karoo nie widzi.
 
 Klucz w `signing/` służy tylko temu, żeby kolejne wersje instalowały się jako aktualizacja.

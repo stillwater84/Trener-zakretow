@@ -57,7 +57,7 @@ class PolaczActivity : Activity() {
         info.text = if (ip == null) {
             "Najpierw połącz Karoo z domowym Wi-Fi i otwórz ten ekran ponownie."
         } else {
-            "Na iPhonie w tym samym Wi-Fi otwórz w Safari:\n\n$ip:$PORT\n\nTam wkleisz klucz. Ten ekran zostaw otwarty."
+            "Na iPhonie w tym samym Wi-Fi otwórz w Safari:\n\nhttp://$ip:$PORT\n\nTam wkleisz klucz. Ten ekran zostaw otwarty."
         }
         if (ip != null) serve()
     }
