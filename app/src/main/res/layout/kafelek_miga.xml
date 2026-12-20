@@ -41,4 +41,14 @@
             android:includeFontPadding="false"
             android:maxLines="1" />
     </LinearLayout>
+    <TextView
+        android:id="@+id/znak"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|start"
+        android:layout_marginStart="4dp"
+        android:layout_marginTop="2dp"
+        android:includeFontPadding="false"
+        android:maxLines="1"
+        android:textStyle="bold" />
 </FrameLayout>

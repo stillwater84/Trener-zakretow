@@ -23,7 +23,15 @@ import java.util.Locale
 import kotlin.math.abs
 
 /** To, co widać na kafelku w danej chwili. */
-data class Face(val main: String, val sub: String, val background: Int, val ink: Int = Color.WHITE, val blink: Boolean = false)
+data class Face(
+    val main: String,
+    val sub: String,
+    val background: Int,
+    val ink: Int = Color.WHITE,
+    val blink: Boolean = false,
+    /** Mały napis w lewym górnym rogu, np. warunki dnia. */
+    val tag: String = "",
+)
 
 object Paints {
     val GREEN = Color.rgb(0, 130, 60)
@@ -85,8 +93,10 @@ abstract class Tile(extension: String, typeId: String) : DataTypeImpl(extension,
         fun render(context: Context, face: Face, width: Int, height: Int): RemoteViews {
             val views = RemoteViews(context.packageName, if (face.blink) R.layout.kafelek_miga else R.layout.kafelek)
             views.setInt(R.id.tlo, "setBackgroundColor", face.background)
-            line(views, R.id.glowny, face.main, face.ink, height * 0.46f, width * 0.92f, Typeface.DEFAULT_BOLD)
-            line(views, R.id.opis, face.sub, face.ink, height * 0.23f, width * 0.92f, Typeface.DEFAULT)
+            val scale = if (face.tag.isEmpty()) 1f else 0.9f
+            line(views, R.id.glowny, face.main, face.ink, height * 0.46f * scale, width * 0.92f, Typeface.DEFAULT_BOLD)
+            line(views, R.id.opis, face.sub, face.ink, height * 0.23f * scale, width * 0.92f, Typeface.DEFAULT)
+            line(views, R.id.znak, face.tag, face.ink, height * 0.13f, width * 0.5f, Typeface.DEFAULT_BOLD)
             return views
         }
 
@@ -102,14 +112,18 @@ abstract class Tile(extension: String, typeId: String) : DataTypeImpl(extension,
 
 /** Ocena ostatniego zakrętu: miga 4 s, trzyma kolor przez minutę, potem gaśnie. */
 class CornerTile(extension: String) : Tile(extension, "zakret") {
-    override fun face(context: Context, now: Long) = face(Store.lastCorner, now)
+    override fun face(context: Context, now: Long) =
+        face(Store.lastCorner, now).copy(tag = tag(Store.condition(context), Store.conditionChosen(context)))
 
-    override fun sample() = face(CornerEvent("Trzech Króli 7", Verdict.GOOD, -1.8, 0), BLINK_MS)
+    override fun sample() = face(CornerEvent("Trzech Króli 7", Verdict.GOOD, -1.8, 0), BLINK_MS).copy(tag = tag(Condition.ICE, true))
 
     override fun value() = Store.lastCorner?.balance ?: 0.0
 
     companion object {
         private const val KEEP_MS = 60_000L
+
+        /** Warunki, z którymi porównuje trener. Znak zapytania: nikt dziś nie wybrał. */
+        fun tag(c: Condition, chosen: Boolean) = c.label.uppercase() + if (chosen) "" else "?"
 
         fun face(e: CornerEvent?, now: Long): Face {
             if (e == null) return Face("–", "ocena zakrętu", Paints.IDLE)
