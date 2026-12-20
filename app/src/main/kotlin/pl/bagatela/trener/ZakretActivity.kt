@@ -31,12 +31,15 @@ class ZakretActivity : Activity() {
         val course = Store.course(this, id)
         val history = Store.history(this)
         page.addView(ui.text(course.title(id), 23f, true))
-        val passes = history.of(id)
+        val condition = Store.condition(this)
+        page.addView(ui.text("Warunki: ${condition.label.lowercase()}", 15f, true, ConditionTile.color(condition)))
+        val passes = history.of(id, condition)
         if (passes.isEmpty()) {
-            page.addView(ui.text("Jeszcze bez przejazdu.", 17f, false))
+            page.addView(ui.text("W tych warunkach jeszcze bez przejazdu.", 17f, false))
         } else {
             stats(page, CornerStats(passes))
         }
+        others(page, id, condition, passes.minOfOrNull { it.seconds })
         val all = course.corners.map { it.id }
         val steps = LinearLayout(this).apply { setPadding(0, ui.dp(16), 0, 0) }
         val here = all.indexOf(id)
@@ -70,6 +73,18 @@ class ZakretActivity : Activity() {
             page.addView(ui.text(name, 19f, true).apply { setPadding(0, ui.dp(16), 0, 0) })
             list.forEachIndexed { n, i -> pass(page, n + 1, s.passes[i], s.verdicts[i], s.passes[i] === s.record) }
         }
+    }
+
+    /** Rekordy w pozostałych warunkach i różnica do obecnych. */
+    private fun others(page: LinearLayout, id: Int, now: Condition, record: Double?) {
+        val lines = Condition.entries.filter { it != now }.mapNotNull { c ->
+            val best = Store.history(this).of(id, c).minOfOrNull { it.seconds } ?: return@mapNotNull null
+            val gap = record?.let { " · ${now.label.lowercase()} ${signed(it - best)} s" } ?: ""
+            "${c.label}: rekord ${ui.num(best)} s$gap"
+        }
+        if (lines.isEmpty()) return
+        page.addView(ui.text("Inne warunki", 17f, true).apply { setPadding(0, ui.dp(16), 0, 0) })
+        page.addView(ui.text(lines.joinToString("\n"), 16f, false))
     }
 
     private fun tile(row: LinearLayout, name: String, value: String, note: String) {

@@ -14,7 +14,9 @@ NUMBERS = ("zero jeden dwa trzy cztery pięć sześć siedem osiem dziewięć dz
            "czternaście piętnaście szesnaście siedemnaście osiemnaście dziewiętnaście dwadzieścia").split()
 NUMBERS += ["dwadzieścia jeden", "dwadzieścia dwa"]
 CLIPS = {"idealnie": "Idealnie!", "dobrze": "Dobrze.", "rowno": "Bez zmian.", "slabo": "Słabo.", "za_ostro": "Za ostro.",
-         "zapisany": "Zapisany.", "kolko": "Koniec kółka.", "polowa": "Połowa budżetu.", "limit": "Budżet wykorzystany."}
+         "zapisany": "Zapisany.", "kolko": "Koniec kółka.", "polowa": "Połowa budżetu.", "limit": "Budżet wykorzystany.",
+         "sucho": "Sucho.", "mokro": "Mokro.", "bloto": "Błoto.", "lod": "Lód.", "cofnieto": "Cofnięto.",
+         "wzorzec": "Wzorzec: ostatnie kółko."}
 CLIPS |= {f"n{i}": f"{word.capitalize()}." for i, word in enumerate(NUMBERS)}
 
 

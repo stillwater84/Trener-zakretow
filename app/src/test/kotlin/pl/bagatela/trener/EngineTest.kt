@@ -103,4 +103,30 @@ class EngineTest {
         assertEquals(listOf("kolko", "dobrze", "n3", "slabo", "n1"), s.add(4, Verdict.WEAK))
         assertNull(s.add(4, Verdict.GOOD))
     }
+
+    /** Lód ma własne normy i rekordy, a stare zapisy liczą się jako sucho. */
+    @Test fun conditionsKeepSeparateHistory() {
+        val ice = Pass(1, 5, 30.0, 4.0, 4.0, null, condition = Condition.ICE)
+        val h = History(List(70) { Pass(1, 10L + it, 20.0 + it, 6.0, 6.0, null) } + ice)
+        assertEquals("lód nie wypada przez suche przejazdy", listOf(ice), h.of(1, Condition.ICE))
+        assertEquals(60, h.of(1, Condition.DRY).size)
+        assertEquals(Condition.DRY, Codec.passes("1,0,16.79,5.11,5.22,2940,4.2").single().condition)
+        assertEquals(ice, Codec.passes(Codec.line(ice)).single())
+    }
+
+    /** Wybór warunków zmienia tylko najnowszy przejazd każdego zakrętu od początku dnia. */
+    @Test fun calibrationTakesLastLap() {
+        val day = 1_000L
+        val passes = listOf(
+            Pass(1, 500, 10.0, 6.0, 6.0, null),
+            Pass(1, 1100, 11.0, 6.0, 6.0, null),
+            Pass(1, 1200, 12.0, 6.0, 6.0, null),
+            Pass(2, 1150, 13.0, 6.0, 6.0, null),
+        )
+        val changes = Calibration.lastLap(passes, day, Condition.ICE)
+        assertEquals(listOf(1200L, 1150L), changes.map { it.first.epochMs })
+        assertTrue(changes.all { it.second.condition == Condition.ICE })
+        assertTrue(Calibration.firstTime(passes, Condition.ICE))
+        assertTrue(Calibration.lastLap(passes, 2_000, Condition.ICE).isEmpty())
+    }
 }

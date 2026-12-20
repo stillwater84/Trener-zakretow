@@ -16,4 +16,28 @@
         description="@string/minuty_opis"
         graphical="true"
         icon="@drawable/ic_minuty" />
+    <DataType
+        typeId="warunki_sucho"
+        displayName="@string/warunki_sucho"
+        description="@string/warunki_opis"
+        graphical="true"
+        icon="@drawable/ic_warunki" />
+    <DataType
+        typeId="warunki_mokro"
+        displayName="@string/warunki_mokro"
+        description="@string/warunki_opis"
+        graphical="true"
+        icon="@drawable/ic_warunki" />
+    <DataType
+        typeId="warunki_bloto"
+        displayName="@string/warunki_bloto"
+        description="@string/warunki_opis"
+        graphical="true"
+        icon="@drawable/ic_warunki" />
+    <DataType
+        typeId="warunki_lod"
+        displayName="@string/warunki_lod"
+        description="@string/warunki_opis"
+        graphical="true"
+        icon="@drawable/ic_warunki" />
 </ExtensionInfo>

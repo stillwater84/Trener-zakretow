@@ -60,6 +60,9 @@ class PodgladTest {
             "minuty_malo" to MinutesTile.face(262.0, 300, true),
             "minuty_ponad" to MinutesTile.face(403.0, 180, true),
             "minuty_bez" to MinutesTile.face(62.0, null, false),
+            "warunki_lod" to ConditionTile.face(Condition.ICE, true, false),
+            "warunki_sucho" to ConditionTile.face(Condition.DRY, false, false),
+            "warunki_cofnij" to ConditionTile.face(Condition.MUD, true, true),
         )
         for ((name, face) in faces) {
             for ((w, h) in listOf(480 to 160, 240 to 160, 240 to 100)) {
@@ -97,6 +100,35 @@ class PodgladTest {
         assertNull(Store.key(context))
         screen.stop()
         assertThrows(IOException::class.java) { URL(address).readText() }
+    }
+
+    /** Kafelek warunków: wybór robi z ostatniego kółka wzorzec, drugie dotknięcie cofa, inny poprawia pomyłkę. */
+    @Test fun choosingConditions() {
+        val today = System.currentTimeMillis()
+        Store.forget()
+        val saved = File(context.filesDir, "przejazdy.csv")
+        saved.writeText(
+            listOf(Pass(5, today - 60_000, 14.0, 6.0, 5.0, null), Pass(5, today - 1000, 15.0, 6.0, 5.0, null))
+                .joinToString("\n") { Codec.line(it) },
+        )
+        assertEquals(listOf("lod", "wzorzec"), Store.choose(context, Condition.ICE, 0))
+        assertEquals(Condition.ICE, Store.condition(context))
+        assertEquals(listOf(15.0), Store.history(context).of(5, Condition.ICE).map { it.seconds })
+        val tile = ConditionTile(BuildConfig.APPLICATION_ID, Condition.ICE)
+        assertTrue(tile.face(context, 5_000).blink)
+        assertEquals(listOf("cofnieto"), Store.choose(context, Condition.ICE, 5_000))
+        assertEquals(Condition.DRY, Store.condition(context))
+        assertTrue(Store.history(context).of(5, Condition.ICE).isEmpty())
+        assertEquals(listOf("mokro", "wzorzec"), Store.choose(context, Condition.WET, 20_000))
+        assertEquals(listOf("bloto", "wzorzec"), Store.choose(context, Condition.MUD, 25_000))
+        assertTrue(Store.history(context).of(5, Condition.WET).isEmpty())
+        assertEquals(1, Store.history(context).of(5, Condition.MUD).size)
+        // Po 10 s ten sam kafelek nie cofa, tylko kalibruje od nowa (nic nowego od wyboru).
+        assertEquals(listOf("bloto"), Store.choose(context, Condition.MUD, 60_000))
+        assertEquals(1, Store.history(context).of(5, Condition.MUD).size)
+        Store.choose(context, Condition.DRY, 120_000)
+        saved.delete()
+        Store.forget()
     }
 
     @Test fun planFromIntervals() {

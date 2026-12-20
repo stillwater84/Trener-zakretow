@@ -35,6 +35,7 @@ class MainActivity : Activity() {
         val phones = if (Speaker.headphones(this)) "połączone" else "brak, połącz w ustawieniach Karoo"
         page.addView(ui.text("Słuchawki: $phones\nUsługa: ${if (Store.connected) "działa" else "czeka na Karoo"}", 15f, false))
         button("Próba głosu") { speaker.say(listOf("idealnie", "dobrze", "rowno", "slabo", "za_ostro", "polowa", "limit")) }
+        conditions()
         minutes()
         courses()
     }
@@ -42,6 +43,37 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         speaker.release()
         super.onDestroy()
+    }
+
+    /** Warunki dnia: te same, co na kafelkach w profilu jazdy. */
+    private fun conditions() {
+        val now = Store.condition(this)
+        title("Warunki dziś: ${now.label.lowercase()}${if (Store.conditionChosen(this)) "" else " (nie wybrano)"}")
+        val row = LinearLayout(this)
+        for (c in Condition.entries) {
+            row.addView(
+                Button(this).apply {
+                    text = c.label
+                    textSize = 15f
+                    isAllCaps = false
+                    setTextColor(if (c == now) Color.WHITE else Color.BLACK)
+                    setBackgroundColor(if (c == now) ConditionTile.color(c) else Color.rgb(225, 225, 225))
+                    setOnClickListener {
+                        speaker.say(Store.choose(this@MainActivity, c))
+                        onResume()
+                    }
+                },
+                LinearLayout.LayoutParams(0, ui.dp(52), 1f).apply { setMargins(ui.dp(2), 0, ui.dp(2), 0) },
+            )
+        }
+        page.addView(row)
+        page.addView(
+            ui.text(
+                "Wybór robi z ostatniego kółka wzorzec. Ten sam przycisk w ciągu 10 s cofa. " +
+                    "Na trasie użyj kafelków „Warunki” w profilu jazdy.",
+                14f, false, Color.DKGRAY,
+            ),
+        )
     }
 
     private fun minutes() {
@@ -71,9 +103,13 @@ class MainActivity : Activity() {
 
     private fun courses() {
         val history = Store.history(this)
+        val condition = Store.condition(this)
         val ridden = Store.courses(this).mapNotNull { course ->
-            val stats = course.corners.mapNotNull { c -> history.of(c.id).takeIf { it.isNotEmpty() }?.let { c.id to CornerStats(it) } }
+            val stats = course.corners.mapNotNull { c -> history.of(c.id, condition).takeIf { it.isNotEmpty() }?.let { c.id to CornerStats(it) } }
             if (stats.isEmpty()) null else course to stats
+        }
+        if (ridden.isEmpty()) {
+            page.addView(ui.text("W warunkach „${condition.label.lowercase()}” nie ma jeszcze przejazdów. Pierwsze kółko będzie wzorcem.", 16f, false))
         }
         // Na górze trasa, na której byłeś ostatnio.
         ridden.sortedByDescending { (_, stats) -> stats.maxOf { it.second.last.epochMs } }.forEach { (c, s) -> course(c, s) }
