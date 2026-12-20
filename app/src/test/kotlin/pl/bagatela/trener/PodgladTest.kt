@@ -1,0 +1,87 @@
+package pl.bagatela.trener
+
+import android.app.Activity
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.View
+import android.view.View.MeasureSpec
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.ScrollView
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+import java.time.LocalDate
+
+/** Uruchamia ekrany i kafelki bez Karoo i zapisuje ich obrazki do app/build/podglad. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "pl-w256dp-h427dp-port-300dpi")
+class PodgladTest {
+    private val context = RuntimeEnvironment.getApplication()
+
+    private fun save(view: View, width: Int, height: Int?, name: String) {
+        view.measure(
+            MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
+            if (height == null) MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED) else MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY),
+        )
+        view.layout(0, 0, view.measuredWidth, view.measuredHeight)
+        val bitmap = Bitmap.createBitmap(view.measuredWidth, view.measuredHeight, Bitmap.Config.ARGB_8888)
+        view.draw(Canvas(bitmap))
+        val file = File("build/podglad/$name.png").apply { parentFile!!.mkdirs() }
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private fun page(activity: Activity) =
+        ((activity.findViewById<ViewGroup>(android.R.id.content)).getChildAt(0) as ScrollView).getChildAt(0)
+
+    @Test fun tiles() {
+        val faces = listOf(
+            "czeka" to CornerTile.face(null, 0),
+            "dobrze" to CornerTile.face(CornerEvent("Trzech Króli 14", Verdict.GOOD, -2.1, 0), 0),
+            "bez_zmian" to CornerTile.face(CornerEvent("Trzech Króli 7", Verdict.SAME, 0.4, 0), 5000),
+            "za_ostro" to CornerTile.face(CornerEvent("Trzech Króli 22", Verdict.TOO_HOT, 1.9, 0), 5000),
+            "minuty_ok" to MinutesTile.face(75.0, 300, false),
+            "minuty_malo" to MinutesTile.face(262.0, 300, true),
+            "minuty_ponad" to MinutesTile.face(403.0, 180, true),
+            "minuty_bez" to MinutesTile.face(62.0, null, false),
+        )
+        for ((name, face) in faces) {
+            for ((w, h) in listOf(480 to 160, 240 to 160, 240 to 100)) {
+                save(Tile.render(context, face, w, h).apply(context, FrameLayout(context)), w, h, "kafelek_${name}_${w}x$h")
+            }
+        }
+    }
+
+    @Test fun screens() {
+        Store.saveKey(context, "x")
+        Store.savePlan(context, LocalDate.now().toString(), DayPlan("Grupa Z2 ~2 h", 180))
+        val main = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        save(page(main), 480, null, "ekran_glowny")
+        for (id in listOf(5, 14)) {
+            val intent = Intent(context, ZakretActivity::class.java).putExtra(ZakretActivity.CORNER, id)
+            save(page(Robolectric.buildActivity(ZakretActivity::class.java, intent).setup().get()), 480, null, "ekran_zakret_$id")
+        }
+        save(page(Robolectric.buildActivity(PolaczActivity::class.java).setup().get()), 480, null, "ekran_polacz")
+    }
+
+    @Test fun planFromIntervals() {
+        val ride = JSONObject().put("category", "WORKOUT").put("type", "Ride").put("name", "Grupa Z2 ~2 h · Z5+ ≤3 min")
+            .put("description", "BUDŻET: Z5–Z7 ≤ 3:00 · IF ≤ 0,70 · TSS ~100")
+        val note = JSONObject().put("category", "NOTE").put("name", "Siłownia")
+        assertEquals(DayPlan("Grupa Z2 ~2 h", 180), Intervals.plan(JSONArray().put(note).put(ride)))
+        assertNull(Intervals.plan(JSONArray().put(ride).put(JSONObject().put("category", "RACE_B").put("name", "Wyścig"))).seconds)
+        assertEquals(DayPlan("", null), Intervals.plan(JSONArray()))
+        assertEquals(299.25, Intervals.zone5(JSONObject("""{"ftp":285,"power_zones":[55,75,90,105,120,150,999]}"""))!!, 1e-6)
+    }
+}

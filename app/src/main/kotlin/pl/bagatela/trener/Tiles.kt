@@ -1,0 +1,160 @@
+package pl.bagatela.trener
+
+import android.content.Context
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.util.TypedValue
+import android.widget.RemoteViews
+import io.hammerhead.karooext.extension.DataTypeImpl
+import io.hammerhead.karooext.internal.Emitter
+import io.hammerhead.karooext.internal.ViewEmitter
+import io.hammerhead.karooext.models.DataPoint
+import io.hammerhead.karooext.models.DataType
+import io.hammerhead.karooext.models.StreamState
+import io.hammerhead.karooext.models.UpdateGraphicConfig
+import io.hammerhead.karooext.models.ViewConfig
+import java.util.Locale
+import kotlin.math.abs
+
+/** To, co widać na kafelku w danej chwili. */
+data class Face(val main: String, val sub: String, val background: Int, val ink: Int = Color.WHITE, val blink: Boolean = false)
+
+object Paints {
+    val GREEN = Color.rgb(0, 130, 60)
+    val GREY = Color.rgb(105, 105, 105)
+    val RED = Color.rgb(200, 15, 25)
+    val AMBER = Color.rgb(255, 190, 0)
+    val IDLE = Color.rgb(30, 30, 30)
+}
+
+/** Wspólna część kafelków: co sekundę sprawdza, czy obraz się zmienił, i wysyła go do Karoo. */
+abstract class Tile(extension: String, typeId: String) : DataTypeImpl(extension, typeId) {
+    abstract fun face(context: Context, now: Long): Face
+    abstract fun sample(): Face
+    abstract fun value(): Double
+
+    override fun startStream(emitter: Emitter<StreamState>) {
+        val handler = Handler(Looper.getMainLooper())
+        val tick = object : Runnable {
+            override fun run() {
+                emitter.onNext(StreamState.Streaming(DataPoint(dataTypeId, mapOf(DataType.Field.SINGLE to value()))))
+                handler.postDelayed(this, 1000)
+            }
+        }
+        handler.post(tick)
+        emitter.setCancellable { handler.removeCallbacks(tick) }
+    }
+
+    override fun startView(context: Context, config: ViewConfig, emitter: ViewEmitter) {
+        emitter.onNext(UpdateGraphicConfig(showHeader = false))
+        val handler = Handler(Looper.getMainLooper())
+        val tick = object : Runnable {
+            var shown: Face? = null
+            var sentAt = 0L
+
+            override fun run() {
+                val now = SystemClock.elapsedRealtime()
+                val face = if (config.preview) sample() else face(context, now)
+                // Karoo przyjmuje najwyżej jeden obraz na sekundę.
+                if (face != shown && now - sentAt >= 1000) {
+                    emitter.updateView(render(context, face, config.viewSize.first, config.viewSize.second))
+                    shown = face
+                    sentAt = now
+                }
+                handler.postDelayed(this, 200)
+            }
+        }
+        handler.post(tick)
+        emitter.setCancellable { handler.removeCallbacks(tick) }
+    }
+
+    companion object {
+        const val BLINK_MS = 4000L
+
+        fun render(context: Context, face: Face, width: Int, height: Int): RemoteViews {
+            val views = RemoteViews(context.packageName, if (face.blink) R.layout.kafelek_miga else R.layout.kafelek)
+            views.setInt(R.id.tlo, "setBackgroundColor", face.background)
+            line(views, R.id.glowny, face.main, face.ink, height * 0.46f, width * 0.92f, Typeface.DEFAULT_BOLD)
+            line(views, R.id.opis, face.sub, face.ink, height * 0.23f, width * 0.92f, Typeface.DEFAULT)
+            return views
+        }
+
+        private fun line(views: RemoteViews, id: Int, text: String, ink: Int, tall: Float, wide: Float, font: Typeface) {
+            val at100 = Paint().apply { typeface = font; textSize = 100f }.measureText(text)
+            val size = if (at100 > 0) minOf(tall, wide / at100 * 100) else tall
+            views.setTextViewText(id, text)
+            views.setTextColor(id, ink)
+            views.setTextViewTextSize(id, TypedValue.COMPLEX_UNIT_PX, size)
+        }
+    }
+}
+
+/** Ocena ostatniego zakrętu: miga 4 s, trzyma kolor przez minutę, potem gaśnie. */
+class CornerTile(extension: String) : Tile(extension, "zakret") {
+    override fun face(context: Context, now: Long) = face(Store.lastCorner, now)
+
+    override fun sample() = face(CornerEvent("Trzech Króli 7", Verdict.GOOD, -1.8, 0), BLINK_MS)
+
+    override fun value() = Store.lastCorner?.balance ?: 0.0
+
+    companion object {
+        private const val KEEP_MS = 60_000L
+
+        fun face(e: CornerEvent?, now: Long): Face {
+            if (e == null) return Face("–", "ocena zakrętu", Paints.IDLE)
+            val age = now - e.at
+            val ink = when (e.verdict) {
+                Verdict.IDEAL, Verdict.GOOD -> Paints.GREEN
+                Verdict.SAME, Verdict.FIRST -> Paints.GREY
+                Verdict.WEAK, Verdict.TOO_HOT -> Paints.RED
+            }
+            val sub = e.corner + (e.balance?.let { " · ${signed(it)} s" } ?: "")
+            return Face(e.verdict.label, sub, if (age < KEEP_MS) ink else Paints.IDLE, blink = age < BLINK_MS)
+        }
+    }
+}
+
+/** Mocne minuty: wykorzystane i limit. Miga, gdy zostaje mało albo limit minął. */
+class MinutesTile(extension: String) : Tile(extension, "minuty") {
+    private var level: Budget.Level? = null
+    private var changedAt = -BLINK_MS
+
+    override fun face(context: Context, now: Long): Face {
+        val used = Store.hardSeconds(context)
+        val limit = Store.plan(context)?.seconds
+        val current = Budget.level(used, limit)
+        if (level != null && current > level!! && current >= Budget.Level.NEAR) changedAt = now
+        level = current
+        return face(used, limit, now - changedAt < BLINK_MS)
+    }
+
+    override fun sample() = face(135.0, 300, false)
+
+    override fun value() = level?.ordinal?.toDouble() ?: 0.0
+
+    companion object {
+        fun face(used: Double, limit: Int?, blink: Boolean): Face {
+            val done = clock(used.toInt())
+            if (limit == null) return Face(done, "mocne minuty", Paints.IDLE)
+            val main = "$done / ${clock(limit)}"
+            val left = limit - used.toInt()
+            return when (Budget.level(used, limit)) {
+                Budget.Level.OVER -> Face(main, "${clock(-left)} ponad limit", Paints.RED, blink = blink)
+                Budget.Level.NEAR -> Face(main, "zostało ${clock(left)}", Paints.AMBER, Color.BLACK, blink)
+                else -> Face(main, if (limit == 0) "dziś spokojnie" else "zostało ${clock(left)}", Paints.GREEN)
+            }
+        }
+    }
+}
+
+fun clock(seconds: Int): String = "${seconds / 60}:${String.format(Locale.ROOT, "%02d", seconds % 60)}"
+
+/** Liczba z polskim przecinkiem i zawsze ze znakiem. */
+fun signed(v: Double): String {
+    val text = String.format(Locale.forLanguageTag("pl"), "%.1f", abs(v))
+    return if (text == "0,0") text else if (v < 0) "−$text" else "+$text"
+}

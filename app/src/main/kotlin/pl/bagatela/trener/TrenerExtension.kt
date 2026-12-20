@@ -11,8 +11,9 @@ import io.hammerhead.karooext.models.OnLocationChanged
 import io.hammerhead.karooext.models.OnStreamState
 import io.hammerhead.karooext.models.RideState
 import io.hammerhead.karooext.models.StreamState
+import io.hammerhead.karooext.models.UserProfile
 
-/** Usługa uruchamiana przez Karoo. Słucha jazdy i ocenia każdy zakręt. */
+/** Usługa uruchamiana przez Karoo. Słucha jazdy, ocenia zakręty i liczy mocne minuty. */
 class TrenerExtension : KarooExtension("trener", BuildConfig.VERSION_NAME) {
     private val karoo by lazy { KarooSystemService(this) }
     private val consumers = ArrayList<String>()
@@ -20,22 +21,29 @@ class TrenerExtension : KarooExtension("trener", BuildConfig.VERSION_NAME) {
     private lateinit var worker: Handler
     private lateinit var speaker: Speaker
     private lateinit var tracker: CornerTracker
-    private lateinit var summary: LapSummary
+    private lateinit var summaries: Map<Int, LapSummary>
     private var recording = false
+    private var planAt = -1e9
+
+    override val types by lazy { listOf(CornerTile(extension), MinutesTile(extension)) }
 
     override fun onCreate() {
         super.onCreate()
         thread = HandlerThread("trener").also { it.start() }
         worker = Handler(thread.looper)
         speaker = Speaker(this)
-        val corners = Store.corners(this)
-        tracker = CornerTracker(corners)
-        summary = LapSummary(corners.last().id)
+        val courses = Store.courses(this)
+        tracker = CornerTracker(courses.flatMap { it.corners })
+        summaries = courses.associate { it.index to LapSummary(it.corners.size) }
 
         consumers += karoo.addConsumer { state: RideState ->
             worker.post {
                 recording = state is RideState.Recording
-                if (!recording) tracker.reset()
+                if (!recording) {
+                    tracker.reset()
+                    Store.saveHard(this, seconds())
+                }
+                refreshPlan()
             }
         }
         consumers += karoo.addConsumer(OnStreamState.StartStreaming(DataType.Type.SPEED)) { event: OnStreamState ->
@@ -45,7 +53,14 @@ class TrenerExtension : KarooExtension("trener", BuildConfig.VERSION_NAME) {
         consumers += karoo.addConsumer(OnStreamState.StartStreaming(DataType.Type.POWER)) { event: OnStreamState ->
             val watts = event.value(DataType.Field.POWER)
             val now = seconds()
-            worker.post { tracker.onPower(watts, now) }
+            worker.post {
+                tracker.onPower(watts, now)
+                Store.onPower(this, watts, now, recording)?.let { speaker.say(listOf(it)) }
+            }
+        }
+        consumers += karoo.addConsumer { user: UserProfile ->
+            val zone5 = user.powerZones.getOrNull(4)?.min?.toDouble()?.minus(1) ?: (user.ftp * 1.05)
+            if (zone5 > 50) Store.saveThreshold(this, zone5, false)
         }
         consumers += karoo.addConsumer { here: OnLocationChanged ->
             val now = seconds()
@@ -54,7 +69,17 @@ class TrenerExtension : KarooExtension("trener", BuildConfig.VERSION_NAME) {
         karoo.connect { connected ->
             Store.connected = connected
             Log.i("Trener", "Polaczenie z Karoo: $connected")
+            if (connected) worker.post { refreshPlan() }
         }
+    }
+
+    /** Plan z Intervals: przy starcie Karoo i jazdy, potem nie częściej niż co 15 minut. */
+    private fun refreshPlan() {
+        val key = Store.key(this) ?: return
+        val now = seconds()
+        if (now - planAt < 900 && Store.plan(this) != null || now - planAt < 60) return
+        planAt = now
+        Intervals(applicationContext, karoo).refresh(key) { _, status -> Store.planStatus = status }
     }
 
     private fun onLocation(here: OnLocationChanged, now: Double) {
@@ -62,7 +87,8 @@ class TrenerExtension : KarooExtension("trener", BuildConfig.VERSION_NAME) {
             val verdict = Store.record(this, pass)
             Log.i("Trener", "${Codec.line(pass)} ${verdict.label}")
             speaker.say(listOf(verdict.clip))
-            summary.add(pass.corner, verdict)?.let { speaker.say(it) }
+            val course = Store.course(this, pass.corner)
+            summaries[course.index]?.add(course.number(pass.corner), verdict)?.let { speaker.say(it) }
         }
     }
 

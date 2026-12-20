@@ -1,8 +1,8 @@
 package pl.bagatela.trener
 
 import android.app.Activity
+import android.content.Intent
 import android.graphics.Color
-import android.graphics.Typeface
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -11,56 +11,32 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.TextView
-import java.util.Locale
 
-/** Jeden ekran: stan, próba głosu i ostatnia ocena każdego zakrętu. */
+/** Główny ekran: mocne minuty, mapa trasy i lista zakrętów. */
 class MainActivity : Activity() {
     private lateinit var speaker: Speaker
-    private lateinit var status: TextView
-    private lateinit var table: LinearLayout
+    private lateinit var page: LinearLayout
+    private val ui by lazy { Ui(this) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         speaker = Speaker(this)
-        val pad = dp(12)
-        val page = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(pad, pad, pad, pad * 3)
-            setBackgroundColor(Color.WHITE)
-        }
-        val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        header.addView(text("Trener zakrętów", 22f, true), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        header.addView(text("v${BuildConfig.VERSION_NAME}", 14f, false))
-        page.addView(header)
-        status = text("", 16f, false)
-        page.addView(status)
-        page.addView(
-            Button(this).apply {
-                text = "Próba głosu"
-                textSize = 18f
-                setOnClickListener { speaker.say(listOf("idealnie", "dobrze", "rowno", "slabo", "za_ostro")) }
-            },
-            LinearLayout.LayoutParams(MATCH_PARENT, dp(56)),
-        )
-        table = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        page.addView(table)
+        page = ui.page()
         setContentView(ScrollView(this).apply { setBackgroundColor(Color.WHITE); addView(page) })
     }
 
     override fun onResume() {
         super.onResume()
+        page.removeAllViews()
+        val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        header.addView(ui.text("Osobisty trener", 21f, true), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        header.addView(ui.text("v${BuildConfig.VERSION_NAME}", 14f, false))
+        page.addView(header)
         val phones = if (Speaker.headphones(this)) "połączone" else "brak, połącz w ustawieniach Karoo"
-        status.text = "Słuchawki: $phones\nUsługa: ${if (Store.connected) "działa" else "czeka na Karoo"}"
-        table.removeAllViews()
-        table.addView(text("Ostatni przejazd", 18f, true))
-        for ((corner, pass, verdict) in Store.lastVerdicts(this)) {
-            val row = LinearLayout(this).apply { setPadding(0, dp(6), 0, dp(6)) }
-            row.addView(text("$corner", 18f, true), LinearLayout.LayoutParams(dp(44), WRAP_CONTENT))
-            row.addView(text(verdict.label, 18f, true, color(verdict)), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-            row.addView(text(String.format(Locale.forLanguageTag("pl"), "%.1f s", pass.seconds), 18f, false))
-            table.addView(row as View)
-        }
+        page.addView(ui.text("Słuchawki: $phones\nUsługa: ${if (Store.connected) "działa" else "czeka na Karoo"}", 15f, false))
+        button("Próba głosu") { speaker.say(listOf("idealnie", "dobrze", "rowno", "slabo", "za_ostro", "polowa", "limit")) }
+        minutes()
+        courses()
     }
 
     override fun onDestroy() {
@@ -68,18 +44,84 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 
-    private fun color(v: Verdict) = when (v) {
-        Verdict.IDEAL, Verdict.GOOD -> Color.rgb(0, 110, 50)
-        Verdict.WEAK, Verdict.TOO_HOT -> Color.rgb(190, 15, 25)
-        else -> Color.DKGRAY
+    private fun minutes() {
+        title("Mocne minuty dziś")
+        val plan = Store.plan(this)
+        val face = MinutesTile.face(Store.hardSeconds(this), plan?.seconds, false)
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(face.background)
+            setPadding(ui.dp(12), ui.dp(8), ui.dp(12), ui.dp(8))
+        }
+        box.addView(ui.text(face.main, 28f, true, face.ink))
+        box.addView(ui.text(if (plan != null && plan.seconds == null) "bez limitu w planie" else face.sub, 16f, false, face.ink))
+        page.addView(box)
+        val noKey = Store.key(this) == null
+        val about = when {
+            noKey -> "Bez połączenia z Intervals liczę minuty, ale nie znam limitu."
+            plan == null -> "Nie mam jeszcze dzisiejszego planu. Pobiorę go, gdy będzie internet."
+            plan.name.isEmpty() -> "W planie na dziś nie ma jazdy."
+            else -> "Plan: ${plan.name}"
+        }
+        page.addView(ui.text("$about\nLiczę moc powyżej ${Store.threshold(this).toInt()} W (Z5–Z7).", 15f, false))
+        if (noKey || Store.planStatus == "klucz nie pasuje") {
+            button("Połącz z Intervals") { startActivity(Intent(this, PolaczActivity::class.java)) }
+        }
     }
 
-    private fun text(value: String, size: Float, bold: Boolean, ink: Int = Color.BLACK) = TextView(this).apply {
-        text = value
-        textSize = size
-        setTextColor(ink)
-        if (bold) setTypeface(typeface, Typeface.BOLD)
+    private fun courses() {
+        val history = Store.history(this)
+        val ridden = Store.courses(this).mapNotNull { course ->
+            val stats = course.corners.mapNotNull { c -> history.of(c.id).takeIf { it.isNotEmpty() }?.let { c.id to CornerStats(it) } }
+            if (stats.isEmpty()) null else course to stats
+        }
+        // Na górze trasa, na której byłeś ostatnio.
+        ridden.sortedByDescending { (_, stats) -> stats.maxOf { it.second.last.epochMs } }.forEach { (c, s) -> course(c, s) }
     }
 
-    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    private fun course(course: Course, stats: List<Pair<Int, CornerStats>>) {
+        title("${course.name} (${course.place})")
+        val good = stats.count { (_, s) -> s.verdict == Verdict.GOOD || s.verdict == Verdict.IDEAL }
+        val weak = stats.count { (_, s) -> s.verdict == Verdict.WEAK || s.verdict == Verdict.TOO_HOT }
+        page.addView(ui.text("Ostatnio: $good lepiej · ${stats.size - good - weak} bez zmian · $weak gorzej", 16f, false))
+        val colors = stats.associate { (id, s) -> course.number(id) to ui.color(s.verdict) }
+        page.addView(MapView(this, Store.asset(this, "${course.file}_mapa.csv")) { colors[it] ?: Paints.GREY })
+        val reserve = stats.map { (id, s) -> id to s.last.seconds - s.record.seconds }.filter { it.second >= 1 }
+            .sortedByDescending { it.second }.take(3)
+        if (reserve.isNotEmpty()) {
+            page.addView(ui.text("Najdalej od rekordu", 16f, true))
+            page.addView(ui.text(reserve.joinToString("\n") { (id, gap) -> "${course.title(id)}: ${signed(gap)} s" }, 16f, false))
+        }
+        page.addView(ui.text("Dotknij zakrętu, żeby zobaczyć rekord, normę i wszystkie przejazdy.", 14f, false, Color.DKGRAY))
+        stats.forEach { (id, s) -> page.addView(row(course.title(id), id, s)) }
+    }
+
+    private fun row(name: String, id: Int, s: CornerStats): View {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, ui.dp(9), 0, ui.dp(9))
+        }
+        val top = LinearLayout(this)
+        top.addView(ui.text(name, 18f, true), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        top.addView(ui.text("${ui.num(s.last.seconds)} s", 18f, true))
+        box.addView(top)
+        val below = LinearLayout(this)
+        val verdict = s.verdict.label + (s.balance?.let { " ${signed(it)} s" } ?: "")
+        below.addView(ui.text(verdict, 16f, true, ui.color(s.verdict)), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        below.addView(ui.text("rekord ${ui.num(s.record.seconds)}", 16f, false))
+        box.addView(below)
+        box.setOnClickListener { startActivity(Intent(this, ZakretActivity::class.java).putExtra(ZakretActivity.CORNER, id)) }
+        return box
+    }
+
+    private fun title(text: String) = page.addView(ui.text(text, 19f, true).apply { setPadding(0, ui.dp(18), 0, ui.dp(4)) })
+
+    private fun button(label: String, action: () -> Unit) = page.addView(
+        Button(this).apply {
+            text = label
+            textSize = 18f
+            setOnClickListener { action() }
+        },
+        LinearLayout.LayoutParams(MATCH_PARENT, ui.dp(52)),
+    )
 }
