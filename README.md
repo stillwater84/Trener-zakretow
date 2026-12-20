@@ -14,6 +14,8 @@ Dodatek do Hammerhead Karoo 3. Po każdym znanym zakręcie mówi w słuchawkach 
 
 **Mocne minuty:** czas z mocą w strefach Z5–Z7 od początku dnia. Limit pochodzi z linii „BUDŻET: Z5–Z7 ≤ m:ss” w opisie treningu. Klucz do Intervals zostaje tylko w pamięci Karoo.
 
+**Warunki dnia:** cztery kafelki do profilu jazdy (Sucho, Mokro, Błoto, Lód i śnieg). Dotknięcie ustawia warunki, a ostatnie kółko staje się wzorcem. Każde warunki mają własne normy i rekordy. Drugie dotknięcie w ciągu 10 s cofa wybór. Bez wyboru dzień liczy się jako sucho.
+
 **Trasy** nazywają się od wyścigów, bo w jednym miejscu bywa ich kilka. Lista jest w `app/src/main/assets/trasy.csv`.
 
 **Instalacja:** w Releases przytrzymaj `trener-zakretow.apk`, wybierz Udostępnij i aplikację Hammerhead. Kolejne wersje Karoo pobiera samo.
