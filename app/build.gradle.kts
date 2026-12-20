@@ -3,9 +3,10 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-// Przy każdej zmianie podnieś obie liczby, inaczej Karoo nie zobaczy aktualizacji.
-val numer = 2
-val wersja = "1.1"
+// W app/wersja.txt przy każdej zmianie podnieś obie liczby, inaczej Karoo nie zobaczy aktualizacji.
+val opis = file("wersja.txt").readText().trim().split(" ")
+val numer = opis[0].toInt()
+val wersja = opis[1]
 val repo = System.getenv("GITHUB_REPOSITORY") ?: "brak/trener-zakretow"
 
 android {
@@ -45,11 +46,13 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     lint { abortOnError = false }
+    testOptions { unitTests.isIncludeAndroidResources = true }
 }
 
 dependencies {
     implementation("io.hammerhead:karoo-ext:1.1.9")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
 }
 
 tasks.register("manifestKaroo") {
@@ -59,13 +62,13 @@ tasks.register("manifestKaroo") {
         plik.writeText(
             """
             {
-              "label": "Trener zakrętów",
+              "label": "Osobisty trener",
               "packageName": "pl.bagatela.trener",
               "latestApkUrl": "https://github.com/$repo/releases/latest/download/trener-zakretow.apk",
               "latestVersion": "$wersja",
               "latestVersionCode": $numer,
-              "developer": "Trener zakrętów",
-              "description": "Ocenia głosem każdy zakręt zaraz po jego przejechaniu."
+              "developer": "Osobisty trener",
+              "description": "Ocenia zakręty głosem i kafelkiem, liczy mocne minuty z planu."
             }
             """.trimIndent(),
         )

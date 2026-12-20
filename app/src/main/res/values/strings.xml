@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Trener zakrętów</string>
+    <string name="app_name">Osobisty trener</string>
+    <string name="zakret">Ocena zakrętu</string>
+    <string name="zakret_opis">Miga po każdym zakręcie: zielony lepiej, szary bez zmian, czerwony gorzej</string>
+    <string name="minuty">Mocne minuty</string>
+    <string name="minuty_opis">Czas w strefach Z5–Z7 dzisiaj i limit z planu w Intervals</string>
 </resources>

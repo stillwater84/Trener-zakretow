@@ -3,4 +3,17 @@
     id="trener"
     displayName="@string/app_name"
     icon="@drawable/ic_trener"
-    scansDevices="false" />
+    scansDevices="false">
+    <DataType
+        typeId="zakret"
+        displayName="@string/zakret"
+        description="@string/zakret_opis"
+        graphical="true"
+        icon="@drawable/ic_trener" />
+    <DataType
+        typeId="minuty"
+        displayName="@string/minuty"
+        description="@string/minuty_opis"
+        graphical="true"
+        icon="@drawable/ic_minuty" />
+</ExtensionInfo>
