@@ -1,0 +1,71 @@
+"""Nagrywa komunikaty do app/src/main/res/raw.
+
+python tools/nagrania.py espeak         prosty głos zapasowy
+python tools/nagrania.py MODEL.onnx     naturalny głos Piper, używany przy budowaniu
+"""
+import subprocess
+import sys
+import tempfile
+import wave
+from pathlib import Path
+
+OUT = Path(__file__).parent.parent / "app/src/main/res/raw"
+NUMBERS = ("zero jeden dwa trzy cztery pięć sześć siedem osiem dziewięć dziesięć jedenaście dwanaście trzynaście "
+           "czternaście piętnaście szesnaście siedemnaście osiemnaście dziewiętnaście dwadzieścia").split()
+NUMBERS += ["dwadzieścia jeden", "dwadzieścia dwa"]
+CLIPS = {"idealnie": "Idealnie!", "dobrze": "Dobrze.", "rowno": "Równo.", "slabo": "Słabo.", "za_ostro": "Za ostro.",
+         "zapisany": "Zapisany.", "kolko": "Koniec kółka."}
+CLIPS |= {f"n{i}": f"{word.capitalize()}." for i, word in enumerate(NUMBERS)}
+
+
+def espeak():
+    import ctypes
+    import espeakng_loader
+    lib = ctypes.CDLL(espeakng_loader.get_library_path())
+    rate = lib.espeak_Initialize(2, 0, espeakng_loader.get_data_path().encode(), 0)
+    lib.espeak_SetVoiceByName(b"pl")
+    lib.espeak_SetParameter(1, 150, 0)
+    sound = bytearray()
+    callback = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.POINTER(ctypes.c_short), ctypes.c_int, ctypes.c_void_p)(
+        lambda data, n, _: sound.extend(ctypes.string_at(data, n * 2)) and 0 or 0 if data else 0)
+    lib.espeak_SetSynthCallback(callback)
+
+    def say(text, wav):
+        sound.clear()
+        raw = text.encode()
+        lib.espeak_Synth(raw, len(raw) + 1, 0, 0, 0, 1, None, None)
+        lib.espeak_Synchronize()
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(rate)
+        wav.writeframes(bytes(sound))
+    say.keep = callback
+    return say
+
+
+def piper(model):
+    from piper_tts import PiperVoice
+    voice = PiperVoice.load(model)
+    return lambda text, wav: voice.synthesize_wav(text, wav)
+
+
+say = espeak() if sys.argv[1] == "espeak" else piper(sys.argv[1])
+OUT.mkdir(parents=True, exist_ok=True)
+with tempfile.TemporaryDirectory() as tmp:
+    made = {}
+    for name, text in CLIPS.items():
+        path = Path(tmp) / f"{name}.wav"
+        with wave.open(str(path), "wb") as wav:
+            say(text, wav)
+        with wave.open(str(path)) as wav:
+            length = wav.getnframes() / wav.getframerate()
+        if not 0.2 < length < 4:
+            sys.exit(f"Złe nagranie {name}: {length:.2f} s")
+        made[name] = path
+    for name, path in made.items():
+        # Przycięcie ciszy, wyrównana głośność i krótki początek, żeby Bluetooth nie zjadł pierwszej głoski.
+        filters = ("silenceremove=1:0:-45dB,areverse,silenceremove=1:0:-45dB,areverse,"
+                   "loudnorm=I=-14:TP=-1.5,aresample=44100,adelay=180,apad=pad_dur=0.1")
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", path, "-af", filters, "-ac", "1", "-c:a", "libvorbis",
+                        "-q:a", "4", OUT / f"{name}.ogg"], check=True)
+print(f"Nagrania: {len(made)}")
