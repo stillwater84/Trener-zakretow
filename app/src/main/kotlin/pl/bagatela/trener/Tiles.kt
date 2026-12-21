@@ -119,6 +119,14 @@ class CornerTile(extension: String) : Tile(extension, "zakret") {
 
     override fun value() = Store.lastCorner?.balance ?: 0.0
 
+    /** Dotknięcie otwiera ekran ostatniego zakrętu, a przed pierwszym zakrętem listę tras. */
+    override fun tap(context: Context): PendingIntent {
+        val id = Store.lastCorner?.id ?: 0
+        val intent = (if (id > 0) Intent(context, ZakretActivity::class.java).putExtra(ZakretActivity.CORNER, id) else Intent(context, MainActivity::class.java))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        return PendingIntent.getActivity(context, 1, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    }
+
     companion object {
         private const val KEEP_MS = 60_000L
 

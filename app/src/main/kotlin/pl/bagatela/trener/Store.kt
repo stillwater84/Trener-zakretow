@@ -14,7 +14,7 @@ data class DayPlan(val name: String, val seconds: Int?)
 data class Judged(val verdict: Verdict, val clip: String, val balance: Double?)
 
 /** Ostatnia ocena pokazywana na kafelku. */
-data class CornerEvent(val corner: String, val verdict: Verdict, val balance: Double?, val at: Long)
+data class CornerEvent(val corner: String, val verdict: Verdict, val balance: Double?, val at: Long, val id: Int = 0)
 
 /** Wspólne dane usługi, kafelków i ekranu. Wszystko zostaje w pamięci Karoo. */
 object Store {
@@ -71,7 +71,7 @@ object Store {
         val verdict = Judge.judge(pass, before)
         val prev = before.lastOrNull()
         val balance = prev?.let { Judge.balance(tagged, it) }
-        lastCorner = CornerEvent(course(context, pass.corner).title(pass.corner), verdict, balance, SystemClock.elapsedRealtime())
+        lastCorner = CornerEvent(course(context, pass.corner).title(pass.corner), verdict, balance, SystemClock.elapsedRealtime(), pass.corner)
         history.add(tagged)
         saveHistory(context, history)
         return Judged(verdict, Judge.cue(tagged, prev, verdict), balance)

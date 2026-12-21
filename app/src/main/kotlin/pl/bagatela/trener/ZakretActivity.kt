@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.os.Bundle
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
@@ -19,13 +20,33 @@ import java.time.ZoneId
 /** Wszystko o jednym zakręcie: rekord, norma, wykres i przejazdy dzień po dniu. */
 class ZakretActivity : Activity() {
     private val ui by lazy { Ui(this) }
+    private var current = 1
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         show(intent.getIntExtra(CORNER, 1))
     }
 
+    /** Górny prawy przycisk Karoo: następny zakręt, górny lewy: poprzedni. Dolny lewy zostaje „wstecz”. */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val step = when (event.keyCode) {
+            KeyEvent.KEYCODE_NAVIGATE_NEXT -> 1
+            KeyEvent.KEYCODE_NAVIGATE_PREVIOUS -> -1
+            else -> return super.dispatchKeyEvent(event)
+        }
+        if (event.action == KeyEvent.ACTION_UP) show(neighbour(current, step))
+        return true
+    }
+
+    /** Sąsiedni zakręt na pętli: po ostatnim jest pierwszy. */
+    private fun neighbour(id: Int, step: Int): Int {
+        val all = Store.course(this, id).corners.map { it.id }
+        val here = all.indexOf(id)
+        return if (here < 0) id else all[(here + step + all.size) % all.size]
+    }
+
     private fun show(id: Int) {
+        current = id
         val page = ui.page()
         setContentView(ScrollView(this).apply { setBackgroundColor(Color.WHITE); addView(page) })
         val course = Store.course(this, id)
@@ -48,21 +69,21 @@ class ZakretActivity : Activity() {
             stats(page, CornerStats(passes))
         }
         others(page, id, condition, passes.minOfOrNull { it.seconds })
-        val all = course.corners.map { it.id }
         val steps = LinearLayout(this).apply { setPadding(0, ui.dp(16), 0, 0) }
-        val here = all.indexOf(id)
-        listOf("‹ $here" to here - 1, "${here + 2} ›" to here + 1).forEach { (label, to) ->
+        listOf(-1, 1).forEach { step ->
+            val to = neighbour(id, step)
             steps.addView(
                 Button(this).apply {
-                    text = if (to in all.indices) label else ""
+                    text = if (step < 0) "‹ ${course.number(to)}" else "${course.number(to)} ›"
                     textSize = 20f
-                    isEnabled = to in all.indices
-                    setOnClickListener { show(all[to]) }
+                    isFocusable = false
+                    setOnClickListener { show(to) }
                 },
                 LinearLayout.LayoutParams(0, ui.dp(52), 1f),
             )
         }
         page.addView(steps)
+        page.addView(ui.text("Górne przyciski Karoo: lewy – poprzedni zakręt, prawy – następny.", 13f, false, Color.DKGRAY))
     }
 
     private fun stats(page: LinearLayout, s: CornerStats) {

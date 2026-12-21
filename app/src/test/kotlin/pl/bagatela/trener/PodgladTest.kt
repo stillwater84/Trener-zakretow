@@ -4,11 +4,13 @@ import android.app.Activity
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.view.KeyEvent
 import android.view.View
 import android.view.View.MeasureSpec
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ScrollView
+import android.widget.TextView
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -72,6 +74,25 @@ class PodgladTest {
                 save(Tile.render(context, face, w, h).apply(context, FrameLayout(context)), w, h, "kafelek_${name}_${w}x$h")
             }
         }
+    }
+
+    /** Górne przyciski Karoo przewijają zakręty, a na pętli po 22 jest 1. */
+    @Test fun buttonsMoveBetweenCorners() {
+        val intent = Intent(context, ZakretActivity::class.java).putExtra(ZakretActivity.CORNER, 22)
+        val screen = Robolectric.buildActivity(ZakretActivity::class.java, intent).setup().get()
+        fun title() = ((page(screen) as ViewGroup).getChildAt(0) as TextView).text.toString()
+        fun press(code: Int) {
+            screen.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
+            screen.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
+        }
+        assertEquals("Trzech Króli 22", title())
+        press(KeyEvent.KEYCODE_NAVIGATE_NEXT)
+        assertEquals("Trzech Króli 1", title())
+        press(KeyEvent.KEYCODE_NAVIGATE_NEXT)
+        assertEquals("Trzech Króli 2", title())
+        press(KeyEvent.KEYCODE_NAVIGATE_PREVIOUS)
+        press(KeyEvent.KEYCODE_NAVIGATE_PREVIOUS)
+        assertEquals("Trzech Króli 22", title())
     }
 
     @Test fun screens() {
