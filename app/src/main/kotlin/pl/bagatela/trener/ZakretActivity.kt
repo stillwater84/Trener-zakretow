@@ -33,6 +33,14 @@ class ZakretActivity : Activity() {
         page.addView(ui.text(course.title(id), 23f, true))
         val condition = Store.condition(this)
         page.addView(ui.text("Warunki: ${condition.label.lowercase()}", 15f, true, ConditionTile.color(condition)))
+        // Minimapa: poprzedni, ten i następny zakręt, żeby od razu było wiadomo, który to.
+        val colors = course.corners.associate { c ->
+            course.number(c.id) to history.of(c.id, condition).let { if (it.isEmpty()) Paints.GREY else ui.color(CornerStats(it).verdict) }
+        }
+        page.addView(
+            MapView(this, Store.asset(this, "${course.file}_mapa.csv"), course.number(id)) { colors[it] ?: Paints.GREY },
+            LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = ui.dp(6) },
+        )
         val passes = history.of(id, condition)
         if (passes.isEmpty()) {
             page.addView(ui.text("W tych warunkach jeszcze bez przejazdu.", 17f, false))
