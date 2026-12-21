@@ -37,12 +37,16 @@ class EngineTest {
     @Test fun verdicts() {
         val h = List(3) { pass(14.0) }
         assertEquals(Verdict.FIRST, Judge.judge(pass(14.0), emptyList()))
-        assertEquals(Verdict.SAME, Judge.judge(pass(13.8), h))
-        assertEquals(Verdict.IDEAL, Judge.judge(pass(12.0), h))
-        assertEquals(Verdict.WEAK, Judge.judge(pass(16.0), h))
-        assertEquals(Verdict.TOO_HOT, Judge.judge(pass(14.0, vIn = 9.0), h))
-        // Szybciej tylko dzięki dużo większej pracy to nie lepsza technika.
-        assertEquals(Verdict.SAME, Judge.judge(pass(12.0, work = 2300.0), h))
+        assertEquals(Verdict.SAME, Judge.judge(pass(13.7), h))
+        assertEquals(Verdict.SAME, Judge.judge(pass(14.4), h))
+        assertEquals(Verdict.IDEAL, Judge.judge(pass(13.5), h))
+        assertEquals(Verdict.WEAK, Judge.judge(pass(14.5), h))
+        assertEquals(Verdict.TOO_HOT, Judge.judge(pass(14.6, vIn = 9.0), h))
+        // Szybciej przy większej mocy to nadal szybciej: zakręty trenuje się na mocy bliskiej maksymalnej.
+        assertEquals(Verdict.IDEAL, Judge.judge(pass(12.5, work = 2300.0), h))
+        // Lepiej niż poprzednio, ale nie najlepiej z ostatnich: „dobrze”.
+        assertEquals(Verdict.GOOD, Judge.judge(pass(14.0), h + pass(15.0)))
+        assertEquals(-1.5, Judge.balance(pass(12.5, work = 2300.0), pass(14.0)), 1e-9)
     }
 
     @Test fun historySurvivesSaving() {

@@ -10,7 +10,7 @@ Dodatek do Hammerhead Karoo 3. Po każdym znanym zakręcie mówi w słuchawkach 
 | słabo | czerwony | wyraźnie gorzej niż poprzednio |
 | za ostro | czerwony | wjazd szybszy o co najmniej 3 km/h, ale bez zysku |
 
-**Bilans zakrętu:** czas + (praca na pedałach + energia ruchu na wjeździe − na wyjeździe) / 400 J. Liczy się odcinek od 45 m przed zakrętem do 35 m za nim, tylko w kierunku trasy. Próg oceny to 1,5 s. Bez pomiaru mocy porównywany jest sam czas.
+**Bilans zakrętu:** różnica czasu względem poprzedniego przejazdu, liczona od 45 m przed zakrętem do 35 m za nim, tylko w kierunku trasy. Próg oceny to 0,5 s, bo pół sekundy na 20 zakrętach daje 10 s na kółku. Moc nie zmienia oceny: zakręty trenuje się na mocy bliskiej maksymalnej, więc szybciej znaczy lepiej. Moc służy tylko radzie „za dużo siły” przy słabym przejeździe.
 
 **Mocne minuty:** czas z mocą w strefach Z5–Z7 od początku dnia. Limit pochodzi z linii „BUDŻET: Z5–Z7 ≤ m:ss” w opisie treningu. Klucz do Intervals zostaje tylko w pamięci Karoo.
 

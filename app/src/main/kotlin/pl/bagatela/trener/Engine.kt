@@ -57,34 +57,23 @@ enum class Verdict(val clip: String, val label: String) {
 }
 
 /**
- * Koszt zakrętu w sekundach: czas + energia zużyta w zakręcie.
- * Energia = praca na pedałach + energia ruchu na wjeździe - energia ruchu na wyjeździe.
- * Dzięki temu samo mocniejsze depnięcie nie udaje lepszej techniki, a hamowanie kosztuje.
+ * Ocena zakrętu to sam czas odcinka (45 m przed zakrętem do 35 m za nim).
+ * Zakręty trenuje się na mocy bliskiej maksymalnej, więc większa moc nie odbiera zysku:
+ * liczy się, kto szybciej przejechał. Moc zostaje tylko w radzie „za dużo siły” przy słabym przejeździe.
+ * Próg 0,5 s, bo pół sekundy na 20 zakrętach to 10 s na kółku.
  */
 object Judge {
-    const val MASS_KG = 90.0
-    const val JOULES_PER_SECOND = 400.0
-    const val THRESHOLD_S = 1.5
+    const val THRESHOLD_S = 0.5
     const val HOT_ENTRY_MPS = 3.0 / 3.6
     const val RECENT = 10
 
-    fun cost(p: Pass, usePower: Boolean): Double {
-        val work = p.work
-        if (!usePower || work == null) return p.seconds
-        return p.seconds + (work + 0.5 * MASS_KG * (p.vIn * p.vIn - p.vOut * p.vOut)) / JOULES_PER_SECOND
-    }
-
-    /** Bilans w sekundach względem poprzedniego przejazdu, z wliczonym wysiłkiem. Minus = lepiej. */
-    fun balance(p: Pass, prev: Pass): Double {
-        val power = p.work != null && prev.work != null
-        return cost(p, power) - cost(prev, power)
-    }
+    /** Bilans w sekundach względem poprzedniego przejazdu. Minus = szybciej. */
+    fun balance(p: Pass, prev: Pass): Double = p.seconds - prev.seconds
 
     /** Jedno zdanie o tym, skąd wzięła się ocena. */
     fun reason(p: Pass, prev: Pass, verdict: Verdict): String {
         val out = (p.vOut - prev.vOut) * 3.6
         val mid = if (p.vMin != null && prev.vMin != null) (p.vMin - prev.vMin) * 3.6 else 0.0
-        val work = if (p.work != null && prev.work != null) p.work - prev.work else 0.0
         return when (verdict) {
             Verdict.FIRST -> "Pierwszy zapisany przejazd."
             Verdict.SAME -> "Różnica za mała, żeby coś z niej wnioskować."
@@ -99,7 +88,6 @@ object Judge {
             Verdict.GOOD, Verdict.IDEAL -> when {
                 out >= 1 -> "Zysk na wyjeździe: szybciej niż ostatnio."
                 mid >= 1 -> "Więcej prędkości zachowane w środku zakrętu."
-                work <= -400 -> "Podobny czas mniejszym wysiłkiem."
                 else -> "Szybciej niż ostatnio w całym zakręcie."
             }
         }
@@ -130,15 +118,12 @@ object Judge {
     /** history: wcześniejsze przejazdy tego zakrętu, od najstarszego. */
     fun judge(p: Pass, history: List<Pass>): Verdict {
         val prev = history.lastOrNull() ?: return Verdict.FIRST
-        val power = p.work != null && prev.work != null
         val diff = balance(p, prev)
-        val dt = p.seconds - prev.seconds
-        if (diff >= THRESHOLD_S && p.vIn - prev.vIn >= HOT_ENTRY_MPS && dt > -0.7) return Verdict.TOO_HOT
+        if (diff >= THRESHOLD_S && p.vIn - prev.vIn >= HOT_ENTRY_MPS) return Verdict.TOO_HOT
         if (diff >= THRESHOLD_S) return Verdict.WEAK
         if (diff > -THRESHOLD_S) return Verdict.SAME
-        val comparable = history.takeLast(RECENT).filter { !power || it.work != null }
-        val best = comparable.minOf { cost(it, power) }
-        return if (comparable.size >= 3 && cost(p, power) < best) Verdict.IDEAL else Verdict.GOOD
+        val recent = history.takeLast(RECENT)
+        return if (recent.size >= 3 && p.seconds < recent.minOf { it.seconds }) Verdict.IDEAL else Verdict.GOOD
     }
 }
 
