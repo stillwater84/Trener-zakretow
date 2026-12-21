@@ -353,7 +353,7 @@ class LapSummary(private val lastCorner: Int) {
 
     companion object {
         /** Tyle liczb jest nagranych. */
-        const val MAX_NUMBER = 22
+        const val MAX_NUMBER = 23
     }
 }
 

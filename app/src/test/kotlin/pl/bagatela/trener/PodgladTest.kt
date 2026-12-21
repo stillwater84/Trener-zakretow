@@ -76,7 +76,7 @@ class PodgladTest {
         }
     }
 
-    /** Górne przyciski Karoo przewijają zakręty, a na pętli po 22 jest 1. */
+    /** Górne przyciski Karoo przewijają zakręty, a na pętli po 23 jest 1. */
     @Test fun buttonsMoveBetweenCorners() {
         val intent = Intent(context, ZakretActivity::class.java).putExtra(ZakretActivity.CORNER, 22)
         val screen = Robolectric.buildActivity(ZakretActivity::class.java, intent).setup().get()
@@ -87,9 +87,9 @@ class PodgladTest {
         }
         assertEquals("Trzech Króli 22", title())
         press(KeyEvent.KEYCODE_NAVIGATE_NEXT)
-        assertEquals("Trzech Króli 1", title())
+        assertEquals("Trzech Króli 23", title())
         press(KeyEvent.KEYCODE_NAVIGATE_NEXT)
-        assertEquals("Trzech Króli 2", title())
+        assertEquals("Trzech Króli 1", title())
         press(KeyEvent.KEYCODE_NAVIGATE_PREVIOUS)
         press(KeyEvent.KEYCODE_NAVIGATE_PREVIOUS)
         assertEquals("Trzech Króli 22", title())
@@ -100,7 +100,7 @@ class PodgladTest {
         Store.savePlan(context, LocalDate.now().toString(), DayPlan("Grupa Z2 ~2 h", 180))
         val main = Robolectric.buildActivity(MainActivity::class.java).setup().get()
         save(page(main), 480, null, "ekran_glowny")
-        for (id in listOf(5, 14)) {
+        for (id in listOf(5, 14, 23)) {
             val intent = Intent(context, ZakretActivity::class.java).putExtra(ZakretActivity.CORNER, id)
             save(page(Robolectric.buildActivity(ZakretActivity::class.java, intent).setup().get()), 480, null, "ekran_zakret_$id")
         }
