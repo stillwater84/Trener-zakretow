@@ -58,7 +58,10 @@ object Store {
         loadedHistory?.let { return it }
         val saved = File(context.filesDir, FILE)
         val passes = if (saved.exists()) Codec.passes(saved.readText()) else emptyList()
-        return History(passes.ifEmpty { Codec.passes(asset(context, "start.csv")) }).also { loadedHistory = it }
+        // Zakręt dodany w nowej wersji dostaje przejazdy odtworzone z wcześniejszych jazd.
+        val seed = Codec.passes(asset(context, "start.csv"))
+        val known = passes.map { it.corner }.toSet()
+        return History(passes + seed.filter { it.corner !in known }).also { loadedHistory = it }
     }
 
     /** Ocenia przejazd względem poprzedniego, dopisuje go do historii i zapisuje. */

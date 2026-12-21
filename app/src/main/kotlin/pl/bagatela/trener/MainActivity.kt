@@ -133,7 +133,12 @@ class MainActivity : Activity() {
             page.addView(ui.text(reserve.joinToString("\n") { (id, gap) -> "${course.title(id)}: ${signed(gap)} s" }, 16f, false))
         }
         page.addView(ui.text("Dotknij zakrętu, żeby zobaczyć rekord, normę i wszystkie przejazdy.", 14f, false, Color.DKGRAY))
-        stats.forEach { (id, s) -> page.addView(row(course.title(id), id, s)) }
+        // Wszystkie zakręty po kolei, także te jeszcze bez przejazdu w tych warunkach.
+        val byId = stats.toMap()
+        course.corners.forEach { c ->
+            val s = byId[c.id]
+            page.addView(if (s != null) row(course.title(c.id), c.id, s) else empty(course.title(c.id), c.id))
+        }
     }
 
     private fun row(name: String, id: Int, s: CornerStats): View {
@@ -150,6 +155,17 @@ class MainActivity : Activity() {
         below.addView(ui.text(verdict, 16f, true, ui.color(s.verdict)), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         below.addView(ui.text("rekord ${ui.num(s.record.seconds)}", 16f, false))
         box.addView(below)
+        box.setOnClickListener { startActivity(Intent(this, ZakretActivity::class.java).putExtra(ZakretActivity.CORNER, id)) }
+        return box
+    }
+
+    private fun empty(name: String, id: Int): View {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, ui.dp(9), 0, ui.dp(9))
+        }
+        box.addView(ui.text(name, 18f, true))
+        box.addView(ui.text("jeszcze bez przejazdu w tych warunkach", 16f, false, Color.DKGRAY))
         box.setOnClickListener { startActivity(Intent(this, ZakretActivity::class.java).putExtra(ZakretActivity.CORNER, id)) }
         return box
     }
