@@ -40,13 +40,14 @@ object RouteStore {
 }
 
 /** Odpowiedź serwera. Kod 0 oznacza, że nie doszła. */
-data class Reply(val code: Int, val body: String)
+data class Reply(val code: Int, val body: String, val cookies: String = "")
 
-/** Wysyła jedno zapytanie. Osobno, żeby testy nie potrzebowały Karoo ani internetu. */
-typealias Send = (path: String, token: String?, form: String?, done: (Reply) -> Unit) -> Unit
+/** Wysyła jedno zapytanie. Treść zaczynająca się od { albo null to JSON, inna to formularz. Osobno, żeby testy nie potrzebowały Karoo ani internetu. */
+typealias Send = (path: String, cookies: String?, body: String, done: (Reply) -> Unit) -> Unit
 
 /**
  * Naciska „Sync” w dashboardzie Hammerheada, żeby trasy ze Stravy same trafiły na Karoo.
+ * Robi to tak jak strona: odświeża przepustkę, otwiera sesję (ciasteczka) i w niej wysyła „Sync”.
  * Pierwsza próba często kończy się błędem, dlatego ponawia. To nieoficjalne wejście, więc może się kiedyś zmienić.
  */
 class Trasy(private val context: Context, private val later: (Long, () -> Unit) -> Unit, private val send: Send) {
@@ -79,7 +80,7 @@ class Trasy(private val context: Context, private val later: (Long, () -> Unit) 
             val access = pass(reply)
             val user = access?.let { owner(it) }
             when {
-                user != null -> press(access, user, 0, finish)
+                user != null -> open(access, user, 0, finish)
                 reply.code in listOf(400, 401, 403) -> finish(false, EXPIRED)
                 attempt < WAITS.size -> later(WAITS[attempt]) { renew(RouteStore.token(context) ?: token, attempt + 1, finish) }
                 else -> finish(false, problem(reply))
@@ -87,12 +88,25 @@ class Trasy(private val context: Context, private val later: (Long, () -> Unit) 
         }
     }
 
-    private fun press(access: String, user: String, attempt: Int, finish: (Boolean, String) -> Unit) {
-        RouteStore.status = "pobieram trasy ze Stravy, próba ${attempt + 1} z ${WAITS.size + 1}…"
-        send("/v1/users/$user/routes/sync", access, null) { reply ->
+    /** Sesja jak w przeglądarce. Bez niej serwer nie przyjmuje „Sync”. */
+    private fun open(access: String, user: String, attempt: Int, finish: (Boolean, String) -> Unit) {
+        RouteStore.status = "otwieram sesję…"
+        val tokens = JSONObject().put("access_token", access).put("refresh_token", RouteStore.token(context)).toString()
+        send(SESSION, null, tokens) { reply ->
+            when {
+                reply.code in 200..299 && reply.cookies.isNotEmpty() -> press(reply.cookies, user, 0, "", finish)
+                reply.code !in 200..299 && attempt < WAITS.size -> later(WAITS[attempt]) { open(access, user, attempt + 1, finish) }
+                else -> finish(false, "sesja: ${problem(reply)}")
+            }
+        }
+    }
+
+    private fun press(cookies: String, user: String, attempt: Int, before: String, finish: (Boolean, String) -> Unit) {
+        RouteStore.status = "pobieram trasy ze Stravy, próba ${attempt + 1} z ${WAITS.size + 1}…$before"
+        send("/v1/users/$user/routes/sync", cookies, "null") { reply ->
             when {
                 reply.code in 200..299 -> finish(true, "zsynchronizowane o ${LocalTime.now().toString().take(5)}")
-                attempt < WAITS.size -> later(WAITS[attempt]) { press(access, user, attempt + 1, finish) }
+                attempt < WAITS.size -> later(WAITS[attempt]) { press(cookies, user, attempt + 1, "\npoprzednio: ${problem(reply)}", finish) }
                 else -> finish(false, problem(reply))
             }
         }
@@ -100,12 +114,13 @@ class Trasy(private val context: Context, private val later: (Long, () -> Unit) 
 
     private fun pass(reply: Reply) = if (reply.code in 200..299) keep(context, reply.body) else null
 
-    private fun problem(reply: Reply) = if (reply.code == 0) "brak odpowiedzi" else "błąd Hammerheada ${reply.code}"
+    private fun problem(reply: Reply) = if (reply.code == 0) "brak odpowiedzi" else "błąd ${reply.code} ${reply.body.take(80)}".trim()
 
     companion object {
         const val EXPIRED = "zaloguj się ponownie"
         private const val HOST = "https://dashboard.hammerhead.io"
         private const val TOKEN = "/v1/auth/token"
+        private const val SESSION = "/api/auth/login"
         private val WAITS = listOf(3_000L, 8_000L, 20_000L)
 
         /** Usługa podpina tu synchronizację dla przycisku na ekranie. */
@@ -124,16 +139,16 @@ class Trasy(private val context: Context, private val later: (Long, () -> Unit) 
 
         fun onKaroo(context: Context, karoo: KarooSystemService): Trasy {
             val handler = Handler(Looper.getMainLooper())
-            return Trasy(context.applicationContext, { ms, work -> handler.postDelayed(work, ms) }) { path, token, form, done ->
+            return Trasy(context.applicationContext, { ms, work -> handler.postDelayed(work, ms) }) { path, cookies, body, done ->
                 thread {
-                    val reply = direct(HOST + path, token, form)
-                    handler.post { if (reply != null) done(reply) else request(handler, karoo, path, token, form, done) }
+                    val reply = direct(HOST + path, cookies, body)
+                    handler.post { if (reply != null) done(reply) else request(handler, karoo, path, cookies, body, done) }
                 }
             }
         }
 
         /** Najpierw prosto przez Wi-Fi. Zwraca null, gdy Karoo nie ma własnego internetu. */
-        internal fun direct(url: String, token: String?, form: String?): Reply? {
+        internal fun direct(url: String, cookies: String?, body: String): Reply? {
             var asked = false
             return try {
                 (URL(url).openConnection() as HttpURLConnection).run {
@@ -141,12 +156,13 @@ class Trasy(private val context: Context, private val later: (Long, () -> Unit) 
                     readTimeout = 90_000
                     requestMethod = "POST"
                     doOutput = true
-                    headers(token, form).forEach { (name, value) -> setRequestProperty(name, value) }
-                    outputStream.use { it.write(body(form)) }
+                    headers(cookies, body).forEach { (name, value) -> setRequestProperty(name, value) }
+                    outputStream.use { it.write(body.toByteArray()) }
                     asked = true
                     val code = responseCode
                     val stream = if (code < 400) inputStream else errorStream
-                    Reply(code, stream?.bufferedReader()?.use { it.readText() }.orEmpty()).also { disconnect() }
+                    val set = headerFields.filterKeys { it.equals("set-cookie", true) }.values.flatten()
+                    Reply(code, stream?.bufferedReader()?.use { it.readText() }.orEmpty(), pairs(set)).also { disconnect() }
                 }
             } catch (e: IOException) {
                 Log.w("Trener", "Trasy przez Wi-Fi: $e")
@@ -154,17 +170,18 @@ class Trasy(private val context: Context, private val later: (Long, () -> Unit) 
             }
         }
 
-        private fun headers(token: String?, form: String?) = buildMap {
+        private fun headers(cookies: String?, body: String) = buildMap {
             put("Accept", "application/json")
-            put("Content-Type", if (form != null) "application/x-www-form-urlencoded" else "application/json")
-            if (token != null) put("Authorization", "Bearer $token")
+            put("Content-Type", if (body == "null" || body.startsWith("{")) "application/json" else "application/x-www-form-urlencoded")
+            put("Origin", HOST)
+            if (cookies != null) put("Cookie", cookies)
         }
 
-        /** Zapytanie POST zawsze ma treść, bo bez niej Karoo może go nie wysłać i nic nie odpowiedzieć. */
-        private fun body(form: String?) = (form ?: "{}").toByteArray()
+        /** Z nagłówków Set-Cookie zostawia same pary nazwa=wartość. */
+        private fun pairs(set: List<String>) = set.map { it.substringBefore(";").trim() }.filter { "=" in it }.joinToString("; ")
 
         /** Bez Wi-Fi: przez Karoo i telefon. Bez odpowiedzi w minutę uznaje próbę za nieudaną. */
-        private fun request(handler: Handler, karoo: KarooSystemService, path: String, token: String?, form: String?, done: (Reply) -> Unit) {
+        private fun request(handler: Handler, karoo: KarooSystemService, path: String, cookies: String?, body: String, done: (Reply) -> Unit) {
             var answered = false
             var queued = false
             fun once(reply: Reply) {
@@ -176,7 +193,7 @@ class Trasy(private val context: Context, private val later: (Long, () -> Unit) 
             fun limit() = handler.postDelayed({ if (!queued) once(Reply(0, "")) }, 60_000)
             limit()
             karoo.addConsumer(
-                OnHttpResponse.MakeHttpRequest("POST", HOST + path, headers(token, form), body(form)),
+                OnHttpResponse.MakeHttpRequest("POST", HOST + path, headers(cookies, body), body.toByteArray()),
                 onError = { message ->
                     Log.w("Trener", "Trasy: $message")
                     handler.post { once(Reply(0, "")) }
@@ -185,7 +202,11 @@ class Trasy(private val context: Context, private val later: (Long, () -> Unit) 
             ) { event: OnHttpResponse ->
                 val state = event.state
                 handler.post {
-                    if (state is HttpResponseState.Complete) once(Reply(state.statusCode, text(state.body)))
+                    if (state is HttpResponseState.Complete) {
+                        // Karoo skleja kilka ciasteczek przecinkiem, a przecinek bywa też w dacie.
+                        val set = state.headers.filterKeys { it.equals("set-cookie", true) }.values.flatMap { it.split(Regex(",(?=\\s*[^;,\\s]+=)")) }
+                        once(Reply(state.statusCode, text(state.body), pairs(set)))
+                    }
                     if (state is HttpResponseState.Queued && !answered) RouteStore.status = "czekam na internet"
                     if (queued && state !is HttpResponseState.Queued) limit()
                     queued = state is HttpResponseState.Queued

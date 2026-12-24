@@ -24,17 +24,18 @@ class TrasyTest {
         RouteStore.save(context, "stara")
         val asked = ArrayList<String>()
         val waits = ArrayList<Long>()
-        val answers = ArrayDeque(listOf(Reply(200, "{\"access_token\":\"${jwt("123")}\",\"refresh_token\":\"nowa\"}"), Reply(500, ""), Reply(204, "")))
-        val trasy = Trasy(context, { ms, work -> waits += ms; work() }) { path, token, form, done ->
-            asked += "$path ${token != null} ${form.orEmpty()}"
+        val answers = ArrayDeque(listOf(Reply(200, "{\"access_token\":\"${jwt("123")}\",\"refresh_token\":\"nowa\"}"), Reply(200, "{}", "s=1"), Reply(500, ""), Reply(204, "")))
+        val trasy = Trasy(context, { ms, work -> waits += ms; work() }) { path, cookies, body, done ->
+            asked += "$path $cookies $body"
             done(answers.removeFirst())
         }
         var result: Boolean? = null
         trasy.sync { result = it }
         assertEquals(true, result)
         assertEquals(listOf(3_000L), waits)
-        assertEquals("/v1/auth/token false grant_type=refresh_token&refresh_token=stara", asked[0])
-        assertEquals(listOf("/v1/users/123/routes/sync true ", "/v1/users/123/routes/sync true "), asked.drop(1))
+        assertEquals("/v1/auth/token null grant_type=refresh_token&refresh_token=stara", asked[0])
+        assertTrue(asked[1], asked[1].startsWith("/api/auth/login null {") && asked[1].contains("nowa"))
+        assertEquals(List(2) { "/v1/users/123/routes/sync s=1 null" }, asked.drop(2))
         assertEquals("nowa", RouteStore.token(context))
         assertTrue(RouteStore.syncedAt(context) > 0)
         // Wygasła przepustka: bez ponawiania, prośba o logowanie. Potem można spróbować znowu.
