@@ -11,6 +11,9 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /** Główny ekran: mocne minuty, mapa trasy i lista zakrętów. */
 class MainActivity : Activity() {
@@ -35,6 +38,7 @@ class MainActivity : Activity() {
         val phones = if (Speaker.headphones(this)) "połączone" else "brak, połącz w ustawieniach Karoo"
         page.addView(ui.text("Słuchawki: $phones\nUsługa: ${if (Store.connected) "działa" else "czeka na Karoo"}", 15f, false))
         button("Próba głosu") { speaker.say(listOf("gotowy", "dobrze", "rowno", "mniej_hamuj", "szybciej_wyjedz", "smielej_wjedz", "za_ostro", "za_duzo_sily")) }
+        routes()
         conditions()
         minutes()
         courses()
@@ -78,6 +82,28 @@ class MainActivity : Activity() {
                 14f, false, Color.DKGRAY,
             ),
         )
+    }
+
+    /** Trasy ze Stravy pobierają się same przy starcie Karoo. Przycisk jest na trasę dodaną przed chwilą. */
+    private fun routes() {
+        title("Trasy ze Stravy")
+        if (RouteStore.token(this) == null) {
+            button("Połącz z Hammerhead") { startActivity(Intent(this, TrasyActivity::class.java)) }
+            return
+        }
+        val at = RouteStore.syncedAt(this)
+        val last = if (at == 0L) "jeszcze nie pobrane" else "ostatnio ${SimpleDateFormat("d.MM, HH:mm", Locale.forLanguageTag("pl")).format(Date(at))}"
+        val status = ui.text(listOf(last, RouteStore.status).filter { it.isNotEmpty() }.joinToString("\n"), 15f, false)
+        page.addView(status)
+        if (RouteStore.status == Trasy.EXPIRED) {
+            button("Połącz z Hammerhead") { startActivity(Intent(this, TrasyActivity::class.java)) }
+        } else {
+            button("Pobierz teraz") {
+                val sync = Trasy.now
+                status.text = if (sync == null) "Usługa czeka na Karoo." else "Pobieram…"
+                sync?.invoke { if (!isDestroyed) onResume() }
+            }
+        }
     }
 
     private fun minutes() {

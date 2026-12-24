@@ -11,6 +11,7 @@ import io.hammerhead.karooext.models.OnLocationChanged
 import io.hammerhead.karooext.models.OnStreamState
 import io.hammerhead.karooext.models.RideState
 import io.hammerhead.karooext.models.StreamState
+import io.hammerhead.karooext.models.SystemNotification
 import io.hammerhead.karooext.models.UserProfile
 
 /** Usługa uruchamiana przez Karoo. Słucha jazdy, ocenia zakręty i liczy mocne minuty. */
@@ -25,6 +26,8 @@ class TrenerExtension : KarooExtension("trener", BuildConfig.VERSION_NAME) {
     private var recording = false
     private var paused = false
     private var planAt = -1e9
+    private var routesAt = -1e9
+    private lateinit var routes: Trasy
 
     override val types by lazy { listOf(CornerTile(extension), MinutesTile(extension)) + Condition.entries.map { ConditionTile(extension, it) } }
 
@@ -34,6 +37,8 @@ class TrenerExtension : KarooExtension("trener", BuildConfig.VERSION_NAME) {
         worker = Handler(thread.looper)
         speaker = Speaker(this)
         Store.say = { clips -> speaker.say(clips) }
+        routes = Trasy.onKaroo(this, karoo)
+        Trasy.now = { done -> routes.sync(done) }
         val courses = Store.courses(this)
         tracker = CornerTracker(courses.flatMap { it.corners })
         summaries = courses.associate { it.index to LapSummary(it.corners.size) }
@@ -49,6 +54,7 @@ class TrenerExtension : KarooExtension("trener", BuildConfig.VERSION_NAME) {
                     Store.saveHard(this, seconds())
                 }
                 refreshPlan()
+                refreshRoutes()
             }
         }
         consumers += karoo.addConsumer(OnStreamState.StartStreaming(DataType.Type.SPEED)) { event: OnStreamState ->
@@ -74,7 +80,7 @@ class TrenerExtension : KarooExtension("trener", BuildConfig.VERSION_NAME) {
         karoo.connect { connected ->
             Store.connected = connected
             Log.i("Trener", "Polaczenie z Karoo: $connected")
-            if (connected) worker.post { refreshPlan() }
+            if (connected) worker.post { refreshPlan(); refreshRoutes() }
         }
     }
 
@@ -85,6 +91,18 @@ class TrenerExtension : KarooExtension("trener", BuildConfig.VERSION_NAME) {
         if (now - planAt < 900 && Store.plan(this) != null || now - planAt < 60) return
         planAt = now
         Intervals(applicationContext, karoo).refresh(key) { _, status -> Store.planStatus = status }
+    }
+
+    /** Trasy ze Stravy: przy starcie Karoo i po jeździe, nigdy w jej trakcie. */
+    private fun refreshRoutes() {
+        val now = seconds()
+        if (recording || paused || now - routesAt < 600 || RouteStore.token(this) == null) return
+        routesAt = now
+        routes.sync { ok ->
+            if (!ok) {
+                karoo.dispatch(SystemNotification("trasy", "Trasy ze Stravy się nie pobrały", RouteStore.status, "Osobisty trener"))
+            }
+        }
     }
 
     private fun onLocation(here: OnLocationChanged, now: Double) {
@@ -108,6 +126,7 @@ class TrenerExtension : KarooExtension("trener", BuildConfig.VERSION_NAME) {
         karoo.disconnect()
         Store.connected = false
         Store.say = null
+        Trasy.now = null
         speaker.release()
         thread.quitSafely()
         super.onDestroy()
