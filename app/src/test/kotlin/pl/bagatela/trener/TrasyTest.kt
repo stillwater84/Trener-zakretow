@@ -1,6 +1,7 @@
 package pl.bagatela.trener
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -9,8 +10,6 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
-import java.net.HttpURLConnection
-import java.net.URL
 
 /** Trasy ze Stravy bez Karoo i internetu: odpowiedzi serwera są podstawione. */
 @RunWith(RobolectricTestRunner::class)
@@ -52,35 +51,16 @@ class TrasyTest {
         RouteStore.status = ""
     }
 
-    @Test fun routesLogin() {
-        var sent = ""
-        var reply = Reply(401, "")
-        val trasy = Trasy(context, { _, work -> work() }) { _, _, form, done -> sent = form.orEmpty(); done(reply) }
-        var ok = true
-        trasy.login("Jan@x.pl ", "a&b ą") { good, _ -> ok = good }
-        assertEquals(false, ok)
+    /** Logowanie: przepustkę bierze tylko z odpowiedzi, która ją ma, i zamyka ekran. */
+    @Test fun loginCatchesPass() {
+        val screen = Robolectric.buildActivity(TrasyActivity::class.java).setup().get()
+        for (other in listOf("", "null", "<html>", "{\"ok\":true}", "{\"access_token\":\"zly\",\"refresh_token\":\"r\"}")) screen.onReply(other)
         assertNull(RouteStore.token(context))
-        assertEquals("a&b ą", Strona.fields(sent)["password"])
-        assertEquals("jan@x.pl", Strona.fields(sent)["username"])
-        reply = Reply(200, "{\"access_token\":\"${jwt("1")}\",\"refresh_token\":\"r\"}")
-        trasy.login("jan@x.pl", "h") { good, _ -> ok = good }
-        assertTrue(ok)
+        assertFalse(screen.isFinishing)
+        screen.onReply("{\"access_token\":\"${jwt("1")}\",\"refresh_token\":\"r\"}")
         assertEquals("r", RouteStore.token(context))
+        assertTrue(screen.isFinishing)
         RouteStore.save(context, null)
-    }
-
-    /** Strona logowania działa tylko przy otwartym ekranie i odrzuca puste hasło. */
-    @Test fun loginPage() {
-        val screen = Robolectric.buildActivity(TrasyActivity::class.java).create().start()
-        val address = "http://localhost:8080/"
-        assertTrue(URL(address).readText().contains("Trasy ze Stravy"))
-        val reply = (URL(address).openConnection() as HttpURLConnection).run {
-            requestMethod = "POST"
-            doOutput = true
-            outputStream.use { it.write("email=a%40b.pl&haslo=".toByteArray()) }
-            inputStream.bufferedReader().readText()
-        }
-        assertTrue(reply.contains("Wpisz e-mail i hasło"))
-        screen.stop()
+        RouteStore.status = ""
     }
 }

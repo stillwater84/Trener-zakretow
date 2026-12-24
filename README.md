@@ -16,6 +16,8 @@ Dodatek do Hammerhead Karoo 3. Po każdym znanym zakręcie mówi w słuchawkach 
 
 **Mocne minuty:** czas z mocą w strefach Z5–Z7 od początku dnia. Limit pochodzi z linii „BUDŻET: Z5–Z7 ≤ m:ss” w opisie treningu. Klucz do Intervals zostaje tylko w pamięci Karoo.
 
+**Trasy ze Stravy:** przy starcie Karoo i po jeździe dodatek sam naciska „Sync” w dashboardzie Hammerheada i ponawia po błędzie, więc trasy z gwiazdką nie wymagają telefonu. Logowanie przez SRAM jest jednorazowe, na stronie Hammerheada. Dodatek nie widzi hasła, a przepustka zostaje tylko w pamięci Karoo. To nieoficjalne wejście i Hammerhead może je zmienić.
+
 **Warunki dnia:** cztery kafelki do profilu jazdy (Sucho, Mokro, Błoto, Lód i śnieg). Dotknięcie ustawia warunki, a ostatnie kółko staje się wzorcem. Każde warunki mają własne normy i rekordy. Drugie dotknięcie w ciągu 10 s cofa wybór. Bez wyboru dzień liczy się jako sucho.
 
 **Trasy** nazywają się od wyścigów, bo w jednym miejscu bywa ich kilka. Lista jest w `app/src/main/assets/trasy.csv`.

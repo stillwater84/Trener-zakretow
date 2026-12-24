@@ -48,15 +48,6 @@ typealias Send = (path: String, token: String?, form: String?, done: (Reply) -> 
 class Trasy(private val context: Context, private val later: (Long, () -> Unit) -> Unit, private val send: Send) {
     private var busyUntil = 0L
 
-    /** Hasło służy tylko do tego zapytania. W pamięci Karoo zostaje wyłącznie przepustka. */
-    fun login(email: String, password: String, done: (ok: Boolean, status: String) -> Unit) {
-        val form = encode("grant_type" to "password", "username" to email.trim().lowercase(), "password" to password, "legacy" to "true")
-        send(TOKEN, null, form) { reply ->
-            val ok = pass(reply) != null
-            done(ok, if (ok) "połączone" else if (reply.code in listOf(400, 401, 403)) "e-mail lub hasło nie pasuje" else problem(reply))
-        }
-    }
-
     /** Odświeża przepustkę i synchronizuje. Drugie wywołanie w trakcie pierwszego nic nie robi. */
     fun sync(done: (ok: Boolean) -> Unit) {
         val token = RouteStore.token(context) ?: return
@@ -97,16 +88,7 @@ class Trasy(private val context: Context, private val later: (Long, () -> Unit) 
         }
     }
 
-    /** Zapisuje nową przepustkę od razu, bo stara może przestać działać. Zwraca klucz do zapytań. */
-    private fun pass(reply: Reply): String? {
-        if (reply.code !in 200..299) return null
-        val json = runCatching { JSONObject(reply.body) }.getOrNull() ?: return null
-        val access = json.optString("access_token")
-        val refresh = json.optString("refresh_token")
-        if (access.isEmpty() || refresh.isEmpty()) return null
-        RouteStore.save(context, refresh)
-        return access
-    }
+    private fun pass(reply: Reply) = if (reply.code in 200..299) keep(context, reply.body) else null
 
     private fun problem(reply: Reply) = if (reply.code == 0) "brak odpowiedzi" else "błąd Hammerheada ${reply.code}"
 
@@ -119,6 +101,16 @@ class Trasy(private val context: Context, private val later: (Long, () -> Unit) 
         /** Usługa podpina tu synchronizację dla przycisku na ekranie. */
         @Volatile
         var now: ((done: (Boolean) -> Unit) -> Unit)? = null
+
+        /** Zapisuje nową przepustkę od razu, bo stara może przestać działać. Zwraca klucz do zapytań. */
+        fun keep(context: Context, body: String): String? {
+            val json = runCatching { JSONObject(body) }.getOrNull() ?: return null
+            val access = json.optString("access_token")
+            val refresh = json.optString("refresh_token")
+            if (refresh.isEmpty() || owner(access) == null) return null
+            RouteStore.save(context, refresh)
+            return access
+        }
 
         fun onKaroo(context: Context, karoo: KarooSystemService): Trasy {
             val handler = Handler(Looper.getMainLooper())
