@@ -93,15 +93,27 @@ class MainActivity : Activity() {
         }
         val at = RouteStore.syncedAt(this)
         val last = if (at == 0L) "jeszcze nie pobrane" else "ostatnio ${SimpleDateFormat("d.MM, HH:mm", Locale.forLanguageTag("pl")).format(Date(at))}"
-        val status = ui.text(listOf(last, RouteStore.status).filter { it.isNotEmpty() }.joinToString("\n"), 15f, false)
+        val status = ui.text("", 15f, false)
+        // Stan na żywo, żeby było widać, na którym etapie jest pobieranie.
+        status.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            val tick = object : Runnable {
+                override fun run() {
+                    status.text = listOf(last, RouteStore.status).filter { it.isNotEmpty() }.joinToString("\n")
+                    status.postDelayed(this, 500)
+                }
+            }
+
+            override fun onViewAttachedToWindow(v: View) = tick.run()
+            override fun onViewDetachedFromWindow(v: View) { status.removeCallbacks(tick) }
+        })
         page.addView(status)
         if (RouteStore.status == Trasy.EXPIRED) {
             button("Połącz z Hammerhead") { startActivity(Intent(this, TrasyActivity::class.java)) }
         } else {
             button("Pobierz teraz") {
                 val sync = Trasy.now
-                status.text = if (sync == null) "Usługa czeka na Karoo." else "Pobieram…"
-                sync?.invoke { if (!isDestroyed) onResume() }
+                if (sync == null) RouteStore.status = "usługa czeka na Karoo"
+                sync?.invoke { runOnUiThread { if (!isDestroyed) onResume() } }
             }
         }
     }
