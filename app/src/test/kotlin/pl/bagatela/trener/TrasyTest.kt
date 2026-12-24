@@ -19,12 +19,15 @@ class TrasyTest {
 
     private fun jwt(user: String) = "x." + java.util.Base64.getUrlEncoder().withoutPadding().encodeToString("{\"sub\":\"$user\"}".toByteArray()) + ".y"
 
-    /** Pierwszy „Sync” kończy się błędem, drugi działa. Nowa przepustka zostaje zapisana. */
-    @Test fun routesRetryAfterError() {
+    private fun list(vararg names: String) = Reply(200, names.joinToString(",", "{\"data\":[", "]}") { "{\"id\":\"$it\",\"name\":\"Trasa $it\"}" })
+
+    /** Serwer raz się myli, potem nie zdąża odpowiedzieć (504), a nowa trasa pojawia się na liście po chwili. */
+    @Test fun routesArriveAfterTimeout() {
         RouteStore.save(context, "stara")
         val asked = ArrayList<String>()
         val waits = ArrayList<Long>()
-        val answers = ArrayDeque(listOf(Reply(200, "{\"access_token\":\"${jwt("123")}\",\"refresh_token\":\"nowa\"}"), Reply(200, "{}", "s=1"), Reply(500, ""), Reply(204, "")))
+        val start = listOf(Reply(200, "{\"access_token\":\"${jwt("123")}\",\"refresh_token\":\"nowa\"}"), Reply(200, "{}", "s=1"))
+        val answers = ArrayDeque(start + listOf(list("1", "2"), Reply(500, ""), Reply(504, "x"), list("1", "2"), list("3", "1")))
         val trasy = Trasy(context, { ms, work -> waits += ms; work() }) { path, cookies, body, done ->
             asked += "$path $cookies $body"
             done(answers.removeFirst())
@@ -32,12 +35,22 @@ class TrasyTest {
         var result: Boolean? = null
         trasy.sync { result = it }
         assertEquals(true, result)
-        assertEquals(listOf(3_000L), waits)
+        assertTrue(RouteStore.status, RouteStore.status.endsWith("nowe: Trasa 3"))
+        assertEquals(listOf(3_000L, 10_000L, 10_000L), waits)
         assertEquals("/v1/auth/token null grant_type=refresh_token&refresh_token=stara", asked[0])
         assertTrue(asked[1], asked[1].startsWith("/api/auth/login null {") && asked[1].contains("nowa"))
-        assertEquals(List(2) { "/v1/users/123/routes/sync s=1 null" }, asked.drop(2))
+        assertEquals(List(2) { "/v1/users/123/routes/sync s=1 null" }, asked.subList(3, 5))
         assertEquals("nowa", RouteStore.token(context))
         assertTrue(RouteStore.syncedAt(context) > 0)
+        // Nic nowego: to nie błąd.
+        answers += start + listOf(list("1"), Reply(504, "")) + List(6) { list("1") }
+        trasy.sync { result = it }
+        assertEquals(true, result)
+        assertTrue(RouteStore.status.endsWith("bez nowych tras") && answers.isEmpty())
+        // Lista nieczytelna: „Sync” i tak się liczy.
+        answers += start + listOf(Reply(404, ""), Reply(204, ""), Reply(200, "[]"))
+        trasy.sync { result = it }
+        assertEquals(true, result)
         // Wygasła przepustka: bez ponawiania, prośba o logowanie. Potem można spróbować znowu.
         answers += Reply(401, "")
         trasy.sync { result = it }

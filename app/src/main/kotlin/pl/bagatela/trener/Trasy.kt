@@ -42,13 +42,16 @@ object RouteStore {
 /** Odpowiedź serwera. Kod 0 oznacza, że nie doszła. */
 data class Reply(val code: Int, val body: String, val cookies: String = "")
 
-/** Wysyła jedno zapytanie. Treść zaczynająca się od { albo null to JSON, inna to formularz. Osobno, żeby testy nie potrzebowały Karoo ani internetu. */
+private data class Route(val id: String, val name: String)
+
+/** Wysyła jedno zapytanie. Treść zaczynająca się od { albo null to JSON, inna to formularz, a bez treści to zwykły odczyt. Osobno, żeby testy nie potrzebowały Karoo ani internetu. */
 typealias Send = (path: String, cookies: String?, body: String, done: (Reply) -> Unit) -> Unit
 
 /**
  * Naciska „Sync” w dashboardzie Hammerheada, żeby trasy ze Stravy same trafiły na Karoo.
  * Robi to tak jak strona: odświeża przepustkę, otwiera sesję (ciasteczka) i w niej wysyła „Sync”.
- * Pierwsza próba często kończy się błędem, dlatego ponawia. To nieoficjalne wejście, więc może się kiedyś zmienić.
+ * Przy wielu trasach serwer nie zdąża odpowiedzieć (504), ale pracuje dalej. Wtedy trzeba zajrzeć na listę tras, a nie ponawiać.
+ * Inne błędy ponawia. To nieoficjalne wejście, więc może się kiedyś zmienić.
  */
 class Trasy(private val context: Context, private val later: (Long, () -> Unit) -> Unit, private val send: Send) {
     private var busyUntil = 0L
@@ -94,21 +97,55 @@ class Trasy(private val context: Context, private val later: (Long, () -> Unit) 
         val tokens = JSONObject().put("access_token", access).put("refresh_token", RouteStore.token(context)).toString()
         send(SESSION, null, tokens) { reply ->
             when {
-                reply.code in 200..299 && reply.cookies.isNotEmpty() -> press(reply.cookies, user, 0, "", finish)
+                reply.code in 200..299 && reply.cookies.isNotEmpty() -> newest(reply.cookies, user) { before -> press(reply.cookies, user, before, 0, "", finish) }
                 reply.code !in 200..299 && attempt < WAITS.size -> later(WAITS[attempt]) { open(access, user, attempt + 1, finish) }
                 else -> finish(false, "sesja: ${problem(reply)}")
             }
         }
     }
 
-    private fun press(cookies: String, user: String, attempt: Int, before: String, finish: (Boolean, String) -> Unit) {
-        RouteStore.status = "pobieram trasy ze Stravy, próba ${attempt + 1} z ${WAITS.size + 1}…$before"
+    private fun press(cookies: String, user: String, before: List<Route>?, attempt: Int, last: String, finish: (Boolean, String) -> Unit) {
+        RouteStore.status = "pobieram trasy ze Stravy…$last"
         send("/v1/users/$user/routes/sync", cookies, "null") { reply ->
             when {
-                reply.code in 200..299 -> finish(true, "zsynchronizowane o ${LocalTime.now().toString().take(5)}")
-                attempt < WAITS.size -> later(WAITS[attempt]) { press(cookies, user, attempt + 1, "\npoprzednio: ${problem(reply)}", finish) }
+                reply.code in 200..299 -> confirm(cookies, user, before, 0, finish)
+                reply.code == 504 -> {
+                    RouteStore.status = "Hammerhead dopisuje trasy, czekam na wynik…"
+                    later(CHECK) { confirm(cookies, user, before, 5, finish) }
+                }
+                attempt < WAITS.size -> later(WAITS[attempt]) { press(cookies, user, before, attempt + 1, "\npoprzednio: ${problem(reply)}", finish) }
                 else -> finish(false, problem(reply))
             }
+        }
+    }
+
+    /** Zagląda na listę, aż pojawi się nowa trasa albo skończą się próby. Brak nowej to nie błąd. */
+    private fun confirm(cookies: String, user: String, before: List<Route>?, left: Int, finish: (Boolean, String) -> Unit) {
+        newest(cookies, user) { now ->
+            val known = before?.map { it.id }?.toSet()
+            val fresh = if (known == null) emptyList() else now.orEmpty().filter { it.id !in known }
+            if (fresh.isEmpty() && known != null && left > 0) {
+                later(CHECK) { confirm(cookies, user, before, left - 1, finish) }
+            } else {
+                val what = when {
+                    fresh.isNotEmpty() -> "\nnowe: ${fresh.take(3).joinToString(", ") { it.name }}"
+                    known != null && now != null -> "\nbez nowych tras"
+                    else -> ""
+                }
+                finish(true, "zsynchronizowane o ${LocalTime.now().toString().take(5)}$what")
+            }
+        }
+    }
+
+    /** Ostatnio dodane trasy z konta Hammerhead albo null, gdy listy nie da się odczytać. */
+    private fun newest(cookies: String, user: String, done: (List<Route>?) -> Unit) {
+        send("/v1/users/$user/routes?page=1&perPage=10&orderBy=NEWEST&ascending=true", cookies, "") { reply ->
+            done(
+                runCatching {
+                    val data = JSONObject(reply.body).getJSONArray("data")
+                    (0 until data.length()).map { data.getJSONObject(it) }.map { Route(it.getString("id"), it.optString("name")) }
+                }.getOrNull().takeIf { reply.code in 200..299 },
+            )
         }
     }
 
@@ -121,6 +158,7 @@ class Trasy(private val context: Context, private val later: (Long, () -> Unit) 
         private const val HOST = "https://dashboard.hammerhead.io"
         private const val TOKEN = "/v1/auth/token"
         private const val SESSION = "/api/auth/login"
+        private const val CHECK = 10_000L
         private val WAITS = listOf(3_000L, 8_000L, 20_000L)
 
         /** Usługa podpina tu synchronizację dla przycisku na ekranie. */
@@ -154,10 +192,10 @@ class Trasy(private val context: Context, private val later: (Long, () -> Unit) 
                 (URL(url).openConnection() as HttpURLConnection).run {
                     connectTimeout = 10_000
                     readTimeout = 90_000
-                    requestMethod = "POST"
-                    doOutput = true
+                    requestMethod = if (body.isEmpty()) "GET" else "POST"
+                    doOutput = body.isNotEmpty()
                     headers(cookies, body).forEach { (name, value) -> setRequestProperty(name, value) }
-                    outputStream.use { it.write(body.toByteArray()) }
+                    if (body.isNotEmpty()) outputStream.use { it.write(body.toByteArray()) }
                     asked = true
                     val code = responseCode
                     val stream = if (code < 400) inputStream else errorStream
@@ -166,13 +204,13 @@ class Trasy(private val context: Context, private val later: (Long, () -> Unit) 
                 }
             } catch (e: IOException) {
                 Log.w("Trener", "Trasy przez Wi-Fi: $e")
-                if (asked) Reply(0, "") else null
+                if (asked && body.isNotEmpty()) Reply(0, "") else null
             }
         }
 
         private fun headers(cookies: String?, body: String) = buildMap {
             put("Accept", "application/json")
-            put("Content-Type", if (body == "null" || body.startsWith("{")) "application/json" else "application/x-www-form-urlencoded")
+            if (body.isNotEmpty()) put("Content-Type", if (body == "null" || body.startsWith("{")) "application/json" else "application/x-www-form-urlencoded")
             put("Origin", HOST)
             if (cookies != null) put("Cookie", cookies)
         }
@@ -193,7 +231,7 @@ class Trasy(private val context: Context, private val later: (Long, () -> Unit) 
             fun limit() = handler.postDelayed({ if (!queued) once(Reply(0, "")) }, 60_000)
             limit()
             karoo.addConsumer(
-                OnHttpResponse.MakeHttpRequest("POST", HOST + path, headers(cookies, body), body.toByteArray()),
+                OnHttpResponse.MakeHttpRequest(if (body.isEmpty()) "GET" else "POST", HOST + path, headers(cookies, body), body.toByteArray().takeIf { it.isNotEmpty() }),
                 onError = { message ->
                     Log.w("Trener", "Trasy: $message")
                     handler.post { once(Reply(0, "")) }
