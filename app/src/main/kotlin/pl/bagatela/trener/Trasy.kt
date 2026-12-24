@@ -10,10 +10,14 @@ import io.hammerhead.karooext.KarooSystemService
 import io.hammerhead.karooext.models.HttpResponseState
 import io.hammerhead.karooext.models.OnHttpResponse
 import org.json.JSONObject
+import java.io.IOException
 import java.io.InputStream
+import java.net.HttpURLConnection
+import java.net.URL
 import java.net.URLEncoder
 import java.time.LocalTime
 import java.util.zip.GZIPInputStream
+import kotlin.concurrent.thread
 
 /** Przepustka do Hammerheada i stan tras. Tak jak klucz do Intervals zostają tylko w pamięci Karoo. */
 object RouteStore {
@@ -47,20 +51,25 @@ typealias Send = (path: String, token: String?, form: String?, done: (Reply) -> 
  */
 class Trasy(private val context: Context, private val later: (Long, () -> Unit) -> Unit, private val send: Send) {
     private var busyUntil = 0L
+    private val waiting = ArrayList<(Boolean) -> Unit>()
 
-    /** Odświeża przepustkę i synchronizuje. Drugie wywołanie w trakcie pierwszego nic nie robi. */
+    /** Odświeża przepustkę i synchronizuje. Drugie wywołanie w trakcie pierwszego czeka na ten sam wynik. */
+    @Synchronized
     fun sync(done: (ok: Boolean) -> Unit) {
         val token = RouteStore.token(context) ?: return
         val now = SystemClock.elapsedRealtime()
+        waiting += done
         if (now < busyUntil) return
         busyUntil = now + 600_000
-        RouteStore.status = "czekam na internet lub odpowiedź"
+        RouteStore.status = "łączę się z Hammerheadem…"
         val finish = { ok: Boolean, status: String ->
             busyUntil = 0
             RouteStore.status = status
             if (ok) RouteStore.synced(context)
             Log.i("Trener", "Trasy: $status")
-            done(ok)
+            val all = waiting.toList()
+            waiting.clear()
+            all.forEach { it(ok) }
         }
         renew(token, 0, finish)
     }
@@ -79,6 +88,7 @@ class Trasy(private val context: Context, private val later: (Long, () -> Unit) 
     }
 
     private fun press(access: String, user: String, attempt: Int, finish: (Boolean, String) -> Unit) {
+        RouteStore.status = "pobieram trasy ze Stravy, próba ${attempt + 1} z ${WAITS.size + 1}…"
         send("/v1/users/$user/routes/sync", access, null) { reply ->
             when {
                 reply.code in 200..299 -> finish(true, "zsynchronizowane o ${LocalTime.now().toString().take(5)}")
@@ -115,31 +125,71 @@ class Trasy(private val context: Context, private val later: (Long, () -> Unit) 
         fun onKaroo(context: Context, karoo: KarooSystemService): Trasy {
             val handler = Handler(Looper.getMainLooper())
             return Trasy(context.applicationContext, { ms, work -> handler.postDelayed(work, ms) }) { path, token, form, done ->
-                handler.post { request(karoo, path, token, form) { reply -> handler.post { done(reply) } } }
+                thread {
+                    val reply = direct(HOST + path, token, form)
+                    handler.post { if (reply != null) done(reply) else request(handler, karoo, path, token, form, done) }
+                }
             }
         }
 
-        private fun request(karoo: KarooSystemService, path: String, token: String?, form: String?, done: (Reply) -> Unit) {
-            val headers = mutableMapOf("Accept" to "application/json")
-            if (form != null) headers["Content-Type"] = "application/x-www-form-urlencoded"
-            if (token != null) headers["Authorization"] = "Bearer $token"
+        /** Najpierw prosto przez Wi-Fi. Zwraca null, gdy Karoo nie ma własnego internetu. */
+        internal fun direct(url: String, token: String?, form: String?): Reply? {
+            var asked = false
+            return try {
+                (URL(url).openConnection() as HttpURLConnection).run {
+                    connectTimeout = 10_000
+                    readTimeout = 90_000
+                    requestMethod = "POST"
+                    doOutput = true
+                    headers(token, form).forEach { (name, value) -> setRequestProperty(name, value) }
+                    outputStream.use { it.write(body(form)) }
+                    asked = true
+                    val code = responseCode
+                    val stream = if (code < 400) inputStream else errorStream
+                    Reply(code, stream?.bufferedReader()?.use { it.readText() }.orEmpty()).also { disconnect() }
+                }
+            } catch (e: IOException) {
+                Log.w("Trener", "Trasy przez Wi-Fi: $e")
+                if (asked) Reply(0, "") else null
+            }
+        }
+
+        private fun headers(token: String?, form: String?) = buildMap {
+            put("Accept", "application/json")
+            put("Content-Type", if (form != null) "application/x-www-form-urlencoded" else "application/json")
+            if (token != null) put("Authorization", "Bearer $token")
+        }
+
+        /** Zapytanie POST zawsze ma treść, bo bez niej Karoo może go nie wysłać i nic nie odpowiedzieć. */
+        private fun body(form: String?) = (form ?: "{}").toByteArray()
+
+        /** Bez Wi-Fi: przez Karoo i telefon. Bez odpowiedzi w minutę uznaje próbę za nieudaną. */
+        private fun request(handler: Handler, karoo: KarooSystemService, path: String, token: String?, form: String?, done: (Reply) -> Unit) {
             var answered = false
+            var queued = false
             fun once(reply: Reply) {
                 if (!answered) {
                     answered = true
                     done(reply)
                 }
             }
+            fun limit() = handler.postDelayed({ if (!queued) once(Reply(0, "")) }, 60_000)
+            limit()
             karoo.addConsumer(
-                OnHttpResponse.MakeHttpRequest("POST", HOST + path, headers, form?.toByteArray()),
+                OnHttpResponse.MakeHttpRequest("POST", HOST + path, headers(token, form), body(form)),
                 onError = { message ->
                     Log.w("Trener", "Trasy: $message")
-                    once(Reply(0, ""))
+                    handler.post { once(Reply(0, "")) }
                 },
                 onComplete = {},
             ) { event: OnHttpResponse ->
                 val state = event.state
-                if (state is HttpResponseState.Complete) once(Reply(state.statusCode, text(state.body)))
+                handler.post {
+                    if (state is HttpResponseState.Complete) once(Reply(state.statusCode, text(state.body)))
+                    if (state is HttpResponseState.Queued && !answered) RouteStore.status = "czekam na internet"
+                    if (queued && state !is HttpResponseState.Queued) limit()
+                    queued = state is HttpResponseState.Queued
+                }
             }
         }
 
