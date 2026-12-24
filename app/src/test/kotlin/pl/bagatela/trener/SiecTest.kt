@@ -23,7 +23,7 @@ class SiecTest {
                     client.soTimeout = 1000
                     val bytes = ByteArray(5000)
                     val input = client.getInputStream()
-                    while (!asked.contains("\r\n\r\n") || !(asked.endsWith("}") || asked.endsWith("=b"))) {
+                    while (!asked.contains("\r\n\r\n") || !(asked.endsWith("null") || asked.endsWith("=b"))) {
                         val n = input.read(bytes)
                         if (n < 0) break
                         asked += String(bytes, 0, n)
@@ -39,11 +39,13 @@ class SiecTest {
 
     @Test fun syncHasBody() {
         val asked = serve("HTTP/1.1 500 Zle\r\nContent-Length: 2\r\nConnection: close\r\n\r\nno") {
-            assertEquals(Reply(500, "no"), Trasy.direct(it, "klucz", null))
+            assertEquals(Reply(500, "no"), Trasy.direct(it, "s=1", "null"))
         }
-        assertTrue(asked, asked.startsWith("POST /x") && asked.contains("Bearer klucz") && asked.endsWith("{}"))
-        serve("HTTP/1.1 204 OK\r\nConnection: close\r\n\r\n") { assertEquals(Reply(204, ""), Trasy.direct(it, null, "a=b")) }
-        assertNull(Trasy.direct("http://localhost:1/", null, null))
+        assertTrue(asked, asked.startsWith("POST /x") && asked.contains("Cookie: s=1") && asked.contains("application/json") && asked.endsWith("null"))
+        serve("HTTP/1.1 204 OK\r\nSet-Cookie: a=1; Path=/; HttpOnly\r\nSet-Cookie: b=2; Path=/\r\nConnection: close\r\n\r\n") {
+            assertEquals(setOf("a=1", "b=2"), Trasy.direct(it, null, "a=b")!!.cookies.split("; ").toSet())
+        }
+        assertNull(Trasy.direct("http://localhost:1/", null, "null"))
     }
 
     /** Kliknięcie w trakcie pobierania czeka na wynik, a nie wisi. */
