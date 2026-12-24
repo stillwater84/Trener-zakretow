@@ -51,6 +51,7 @@ android {
 
 dependencies {
     implementation("io.hammerhead:karoo-ext:1.1.9")
+    implementation("com.google.zxing:core:3.5.3")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")
 }
