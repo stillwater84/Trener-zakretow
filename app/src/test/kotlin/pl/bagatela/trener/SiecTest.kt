@@ -23,7 +23,7 @@ class SiecTest {
                     client.soTimeout = 1000
                     val bytes = ByteArray(5000)
                     val input = client.getInputStream()
-                    while (!asked.contains("\r\n\r\n") || !(asked.endsWith("null") || asked.endsWith("=b"))) {
+                    while (!asked.contains("\r\n\r\n") || !(asked.endsWith("null") || asked.endsWith("=b") || asked.startsWith("GET"))) {
                         val n = input.read(bytes)
                         if (n < 0) break
                         asked += String(bytes, 0, n)
@@ -45,6 +45,8 @@ class SiecTest {
         serve("HTTP/1.1 204 OK\r\nSet-Cookie: a=1; Path=/; HttpOnly\r\nSet-Cookie: b=2; Path=/\r\nConnection: close\r\n\r\n") {
             assertEquals(setOf("a=1", "b=2"), Trasy.direct(it, null, "a=b")!!.cookies.split("; ").toSet())
         }
+        val read = serve("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}") { assertEquals(Reply(200, "{}"), Trasy.direct(it, "s=1", "")) }
+        assertTrue(read, read.startsWith("GET /x") && read.contains("Cookie: s=1"))
         assertNull(Trasy.direct("http://localhost:1/", null, "null"))
     }
 
