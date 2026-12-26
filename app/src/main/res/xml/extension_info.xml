@@ -17,6 +17,18 @@
         graphical="true"
         icon="@drawable/ic_minuty" />
     <DataType
+        typeId="wlacznik"
+        displayName="@string/wlacznik"
+        description="@string/wlacznik_opis"
+        graphical="true"
+        icon="@drawable/ic_trener" />
+    <DataType
+        typeId="tryb"
+        displayName="@string/tryb"
+        description="@string/tryb_opis"
+        graphical="true"
+        icon="@drawable/ic_trener" />
+    <DataType
         typeId="warunki_sucho"
         displayName="@string/warunki_sucho"
         description="@string/warunki_opis"

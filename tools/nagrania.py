@@ -18,7 +18,12 @@ CLIPS = {"idealnie": "Idealnie!", "dobrze": "Dobrze.", "rowno": "Bez zmian.", "s
          "sucho": "Sucho.", "mokro": "Mokro.", "bloto": "Błoto.", "lod": "Lód.", "cofnieto": "Cofnięto.",
          "wzorzec": "Wzorzec: ostatnie kółko.", "smielej_wjedz": "Śmielej wjedź.", "mniej_hamuj": "Mniej hamuj.",
          "szybciej_wyjedz": "Szybciej wyjedź.", "za_duzo_sily": "Za dużo siły.", "do_poprawy": "Do poprawy:",
-         "gotowy": "Trener gotowy.", "nie_wybrano": "Nie wybrano."}
+         "gotowy": "Trener gotowy.", "nie_wybrano": "Nie wybrano.",
+         "mocniej": "Mocniej!", "docisnij": "Dawaj, dociśnij!", "lzej": "Lżej.", "trzymaj": "Tak trzymaj.",
+         "zaczynamy": "Zaczynamy!", "tryb_zakrety": "Trener zakrętów.", "tryb_moc": "Trener mocy.",
+         "trener_wlaczony": "Trener włączony.", "trener_wylaczony": "Trener wyłączony.",
+         "mocny_poczatek": "Za mocny początek.", "rezerwa": "Rezerwa na prostej za zakrętem:",
+         "rowne_proste": "Równo na prostych."}
 CLIPS |= {f"n{i}": f"{word.capitalize()}." for i, word in enumerate(NUMBERS)}
 
 

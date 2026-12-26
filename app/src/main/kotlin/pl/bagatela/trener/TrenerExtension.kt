@@ -22,6 +22,10 @@ class TrenerExtension : KarooExtension("trener", BuildConfig.VERSION_NAME) {
     private lateinit var worker: Handler
     private lateinit var speaker: Speaker
     private lateinit var tracker: CornerTracker
+    private lateinit var coach: PowerCoach
+    private var speed = 0.0
+    private var step: Step? = null
+    private var lastMode = Mode.CORNERS
     private lateinit var summaries: Map<Int, LapSummary>
     private var recording = false
     private var paused = false
@@ -29,7 +33,7 @@ class TrenerExtension : KarooExtension("trener", BuildConfig.VERSION_NAME) {
     private var routesAt = -1e9
     private lateinit var routes: Trasy
 
-    override val types by lazy { listOf(CornerTile(extension), MinutesTile(extension)) + Condition.entries.map { ConditionTile(extension, it) } }
+    override val types by lazy { listOf(CornerTile(extension), MinutesTile(extension), SwitchTile(extension), ModeTile(extension)) + Condition.entries.map { ConditionTile(extension, it) } }
 
     override fun onCreate() {
         super.onCreate()
@@ -41,6 +45,8 @@ class TrenerExtension : KarooExtension("trener", BuildConfig.VERSION_NAME) {
         Trasy.now = { done -> routes.sync(done) }
         val courses = Store.courses(this)
         tracker = CornerTracker(courses.flatMap { it.corners })
+        coach = PowerCoach(courses.map { Track(it.index, Store.asset(this, "${it.file}_mapa.csv"), it.corners) })
+        Store.power = { coach.view(seconds()) }
         summaries = courses.associate { it.index to LapSummary(it.corners.size) }
 
         consumers += karoo.addConsumer { state: RideState ->
@@ -51,6 +57,7 @@ class TrenerExtension : KarooExtension("trener", BuildConfig.VERSION_NAME) {
                 if (started) announce()
                 if (!recording) {
                     tracker.reset()
+                    coach.reset()
                     Store.saveHard(this, seconds())
                 }
                 refreshPlan()
@@ -59,19 +66,45 @@ class TrenerExtension : KarooExtension("trener", BuildConfig.VERSION_NAME) {
         }
         consumers += karoo.addConsumer(OnStreamState.StartStreaming(DataType.Type.SPEED)) { event: OnStreamState ->
             val speed = event.value(DataType.Field.SPEED)
-            worker.post { if (speed != null) tracker.onSpeed(speed) }
+            worker.post {
+                if (speed != null) {
+                    this.speed = speed
+                    tracker.onSpeed(speed)
+                }
+            }
         }
         consumers += karoo.addConsumer(OnStreamState.StartStreaming(DataType.Type.POWER)) { event: OnStreamState ->
             val watts = event.value(DataType.Field.POWER)
             val now = seconds()
             worker.post {
                 tracker.onPower(watts, now)
-                Store.onPower(this, watts, now, recording)?.let { speaker.say(listOf(it)) }
+                coach.onPower(watts, now)
+                Store.onPower(this, watts, now, recording)?.let { say(listOf(it)) }
             }
+        }
+        consumers += karoo.addConsumer(OnStreamState.StartStreaming(DataType.Type.HEART_RATE)) { event: OnStreamState ->
+            val bpm = event.value(DataType.Field.HEART_RATE)
+            val now = seconds()
+            worker.post { coach.onHeart(bpm, now) }
+        }
+        consumers += karoo.addConsumer(OnStreamState.StartStreaming(DataType.Type.ELEVATION_GRADE)) { event: OnStreamState ->
+            val grade = event.value(DataType.Field.ELEVATION_GRADE)
+            val now = seconds()
+            worker.post { coach.onGrade(grade, now) }
+        }
+        // Krok treningu uruchomionego na Karoo. Gdy treningu nie ma, zostaje cel z planu dnia.
+        consumers += karoo.addConsumer(OnStreamState.StartStreaming(DataType.Type.WORKOUT_POWER_TARGET)) { event: OnStreamState ->
+            val v = (event.state as? StreamState.Streaming)?.dataPoint?.values.orEmpty()
+            val now = Step.of(
+                v[DataType.Field.WORKOUT_STATE]?.toInt(), v[DataType.Field.WORKOUT_TARGET_VALUE],
+                v[DataType.Field.WORKOUT_TARGET_MIN_VALUE], v[DataType.Field.WORKOUT_TARGET_MAX_VALUE],
+            )
+            worker.post { step = now }
         }
         consumers += karoo.addConsumer { user: UserProfile ->
             val zone5 = user.powerZones.getOrNull(4)?.min?.toDouble()?.minus(1) ?: (user.ftp * 1.05)
             if (zone5 > 50) Store.saveThreshold(this, zone5, false)
+            if (user.ftp > 50) Store.saveKarooFtp(this, user.ftp.toDouble())
         }
         consumers += karoo.addConsumer { here: OnLocationChanged ->
             val now = seconds()
@@ -105,20 +138,52 @@ class TrenerExtension : KarooExtension("trener", BuildConfig.VERSION_NAME) {
         }
     }
 
+    /** Wyłączony trener milczy. Potwierdzenia dotknięć idą osobno, przez Store.say. */
+    private fun say(clips: List<String>) {
+        if (Store.enabled(this)) speaker.say(clips)
+    }
+
     private fun onLocation(here: OnLocationChanged, now: Double) {
+        val mode = Store.mode(this)
+        if (mode != lastMode) {
+            lastMode = mode
+            tracker.reset()
+            coach.reset()
+        }
+        if (mode == Mode.POWER) onPowerMode(here, now) else onCornerMode(here, now)
+    }
+
+    /** Zakręty z tego trybu nie trafiają do historii, bo odpuszcza się w nich celowo. */
+    private fun onPowerMode(here: OnLocationChanged, now: Double) {
+        coach.rider = Store.rider(this)
+        coach.goal = Goal.pick(step, Store.plan(this), coach.rider)
+        val clips = coach.onLocation(here.lat, here.lng, speed, now, System.currentTimeMillis())
+        coach.finished?.let { Store.saveLap(this, it) }
+        coach.finished = null
+        if (clips.isNotEmpty()) {
+            Log.i("Trener", "Moc: $clips ${coach.recent.toInt()} W, cel ${coach.goal}")
+            say(clips)
+        }
+    }
+
+    private fun onCornerMode(here: OnLocationChanged, now: Double) {
         for (pass in tracker.onLocation(here.lat, here.lng, now, System.currentTimeMillis())) {
             val judged = Store.record(this, pass)
             Log.i("Trener", "${Codec.line(pass)} ${judged.verdict.label} ${judged.clip}")
-            speaker.say(listOf(judged.clip))
+            say(listOf(judged.clip))
             val course = Store.course(this, pass.corner)
-            summaries[course.index]?.add(course.number(pass.corner), judged.verdict, judged.balance, judged.clip)?.let { speaker.say(it) }
+            summaries[course.index]?.add(course.number(pass.corner), judged.verdict, judged.balance, judged.clip)?.let { say(it) }
         }
     }
 
     /** Na początek jazdy: trener działa i z jakimi warunkami porównuje. */
     private fun announce() {
+        if (Store.mode(this) == Mode.POWER) {
+            say(listOf("gotowy", Mode.POWER.clip))
+            return
+        }
         val chosen = Store.conditionChosen(this)
-        speaker.say(listOf("gotowy", Store.condition(this).clip) + if (chosen) emptyList() else listOf("nie_wybrano"))
+        say(listOf("gotowy", Store.condition(this).clip) + if (chosen) emptyList() else listOf("nie_wybrano"))
     }
 
     override fun onDestroy() {
@@ -126,6 +191,7 @@ class TrenerExtension : KarooExtension("trener", BuildConfig.VERSION_NAME) {
         karoo.disconnect()
         Store.connected = false
         Store.say = null
+        Store.power = null
         Trasy.now = null
         speaker.release()
         thread.quitSafely()

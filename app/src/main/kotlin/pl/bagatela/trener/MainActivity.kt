@@ -37,7 +37,9 @@ class MainActivity : Activity() {
         page.addView(header)
         val phones = if (Speaker.headphones(this)) "połączone" else "brak, połącz w ustawieniach Karoo"
         page.addView(ui.text("Słuchawki: $phones\nUsługa: ${if (Store.connected) "działa" else "czeka na Karoo"}", 15f, false))
-        button("Próba głosu") { speaker.say(listOf("gotowy", "dobrze", "rowno", "mniej_hamuj", "szybciej_wyjedz", "smielej_wjedz", "za_ostro", "za_duzo_sily")) }
+        button("Próba głosu") { speaker.say(listOf("gotowy", "dobrze", "rowno", "mniej_hamuj", "szybciej_wyjedz", "smielej_wjedz", "za_ostro", "za_duzo_sily", "mocniej", "docisnij", "lzej", "trzymaj")) }
+        switches()
+        if (Store.mode(this) == Mode.POWER) laps()
         routes()
         conditions()
         minutes()
@@ -47,6 +49,58 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         speaker.release()
         super.onDestroy()
+    }
+
+    /** Włącznik i tryb: te same, co na kafelkach w profilu jazdy. */
+    private fun switches() {
+        val on = Store.enabled(this)
+        val mode = Store.mode(this)
+        title("Trener")
+        choice(listOf("Włączony" to on, "Wyłączony" to !on), Paints.GREEN) { i -> Store.setEnabled(this, i == 0) }
+        choice(Mode.entries.map { it.label to (it == mode) }, ModeTile.color(mode)) { i -> Store.setMode(this, Mode.entries[i]) }
+        val about = if (mode == Mode.CORNERS) "Ocenia czas każdego zakrętu." else {
+            val goal = Goal.pick(null, Store.plan(this), Store.rider(this))
+            when {
+                goal.kind == Goal.Kind.EASY -> "Dziś w planie spokojna jazda. Odezwie się tylko, gdy przez pół minuty będzie ponad ${goal.high.toInt()} W."
+                else -> "Cel na prostych: ${goal.target.toInt()} W. Odezwie się, gdy zaczniesz mocno jechać."
+            } + " Trening uruchomiony na Karoo ma pierwszeństwo."
+        }
+        page.addView(ui.text(about, 15f, false))
+    }
+
+    private fun choice(options: List<Pair<String, Boolean>>, active: Int, pick: (Int) -> List<String>) {
+        val row = LinearLayout(this).apply { setPadding(0, ui.dp(3), 0, ui.dp(3)) }
+        options.forEachIndexed { i, (label, chosen) ->
+            row.addView(
+                Button(this).apply {
+                    text = label
+                    textSize = 17f
+                    isAllCaps = false
+                    setPadding(0, 0, 0, 0)
+                    setTextColor(if (chosen) Color.WHITE else Color.BLACK)
+                    setBackgroundColor(if (chosen) active else Color.rgb(225, 225, 225))
+                    setOnClickListener {
+                        speaker.say(pick(i))
+                        onResume()
+                    }
+                },
+                LinearLayout.LayoutParams(0, ui.dp(52), 1f).apply { setMargins(ui.dp(3), 0, ui.dp(3), 0) },
+            )
+        }
+        page.addView(row)
+    }
+
+    /** Ostatnie kółko: proste, na których zostało najwięcej czasu. */
+    private fun laps() {
+        val lap = Store.laps(this).lastOrNull() ?: return
+        title("Rezerwy na prostych")
+        val day = SimpleDateFormat("d.MM, HH:mm", Locale.forLanguageTag("pl")).format(Date(lap.epochMs))
+        page.addView(ui.text("Kółko $day: średnio ${lap.watts.toInt()} W, do odzyskania ok. ${ui.num(lap.loss)} s", 16f, false))
+        val worst = lap.straights.filter { it.loss >= 0.5 }.sortedByDescending { it.loss }.take(5)
+        if (worst.isNotEmpty()) {
+            page.addView(ui.text(worst.joinToString("\n") { "Za zakrętem ${it.corner % Course.STEP}: ${it.watts.toInt()} W zamiast ${it.target.toInt()}, ok. ${ui.num(it.loss)} s" }, 16f, false))
+        }
+        page.addView(ui.text("Sekundy to szacunek z mocy. Zjazdy się nie liczą.", 14f, false, Color.DKGRAY))
     }
 
     /** Warunki dnia: te same, co na kafelkach w profilu jazdy. */

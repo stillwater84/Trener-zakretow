@@ -52,6 +52,8 @@ class PodgladTest {
     private fun page(activity: Activity) =
         ((activity.findViewById<ViewGroup>(android.R.id.content)).getChildAt(0) as ScrollView).getChildAt(0)
 
+    private fun view(a: Advice, w: Int) = PowerView(a, w, Goal.pick(null, null, Rider.DEFAULT), 171)
+
     @Test fun tiles() {
         val faces = listOf(
             "czeka" to CornerTile.face(null, 0),
@@ -61,6 +63,14 @@ class PodgladTest {
             "dobrze_lod" to CornerTile.face(CornerEvent("Trzech Króli 14", Verdict.GOOD, -2.1, 0), 0).copy(tag = CornerTile.tag(Condition.ICE, true)),
             "slabo_sucho" to CornerTile.face(CornerEvent("Trzech Króli 9", Verdict.WEAK, 2.4, 0), 0).copy(tag = CornerTile.tag(Condition.DRY, false)),
             "czeka_bloto" to CornerTile.face(null, 0).copy(tag = CornerTile.tag(Condition.MUD, true)),
+            "moc_mocniej" to CornerTile.powerFace(view(Advice.PUSH, 214)),
+            "moc_lzej" to CornerTile.powerFace(view(Advice.EASE, 352)),
+            "moc_trzymaj" to CornerTile.powerFace(view(Advice.HOLD, 266)),
+            "moc_zakret" to CornerTile.powerFace(view(Advice.CORNER, 120)),
+            "wlacznik_tak" to SwitchTile.face(true),
+            "wlacznik_nie" to SwitchTile.face(false),
+            "tryb_moc" to ModeTile.face(Mode.POWER, true),
+            "tryb_zakrety" to ModeTile.face(Mode.CORNERS, true),
             "minuty_ok" to MinutesTile.face(75.0, 300, false),
             "minuty_malo" to MinutesTile.face(262.0, 300, true),
             "minuty_ponad" to MinutesTile.face(403.0, 180, true),
@@ -100,6 +110,13 @@ class PodgladTest {
         Store.savePlan(context, LocalDate.now().toString(), DayPlan("Grupa Z2 ~2 h", 180))
         val main = Robolectric.buildActivity(MainActivity::class.java).setup().get()
         save(page(main), 480, null, "ekran_glowny")
+        Store.setMode(context, Mode.POWER)
+        Store.saveLap(context, LapReport(System.currentTimeMillis(), listOf(Straight(3, false, 78.0, 213.0, 260.0), Straight(4, false, 60.0, 270.0, 260.0))))
+        assertEquals(1, Store.laps(context).size)
+        save(page(Robolectric.buildActivity(MainActivity::class.java).setup().get()), 480, null, "ekran_moc")
+        assertEquals(listOf("trener_wylaczony"), Store.setEnabled(context, false))
+        assertTrue(Store.setMode(context, Mode.CORNERS).isEmpty())
+        Store.setEnabled(context, true)
         for (id in listOf(5, 14, 23)) {
             val intent = Intent(context, ZakretActivity::class.java).putExtra(ZakretActivity.CORNER, id)
             save(page(Robolectric.buildActivity(ZakretActivity::class.java, intent).setup().get()), 480, null, "ekran_zakret_$id")
@@ -159,9 +176,14 @@ class PodgladTest {
         val ride = JSONObject().put("category", "WORKOUT").put("type", "Ride").put("name", "Grupa Z2 ~2 h · Z5+ ≤3 min")
             .put("description", "BUDŻET: Z5–Z7 ≤ 3:00 · IF ≤ 0,70 · TSS ~100")
         val note = JSONObject().put("category", "NOTE").put("name", "Siłownia")
-        assertEquals(DayPlan("Grupa Z2 ~2 h", 180), Intervals.plan(JSONArray().put(note).put(ride)))
+        assertEquals(DayPlan("Grupa Z2 ~2 h", 180, ifMax = 0.70), Intervals.plan(JSONArray().put(note).put(ride)))
         assertNull(Intervals.plan(JSONArray().put(ride).put(JSONObject().put("category", "RACE_B").put("name", "Wyścig"))).seconds)
         assertEquals(DayPlan("", null), Intervals.plan(JSONArray()))
+        val hard = JSONObject().put("category", "WORKOUT").put("type", "Ride").put("name", "Kółka")
+            .put("description", "- 10m 50-60% Dojazd\n- 1m 90-95% Mocniej\n- 15m 88-95% Kółko 1\nIF ≤ 0,80")
+        assertEquals(91.5, Intervals.plan(JSONArray().put(hard)).hardPercent!!, 1e-6)
+        assertTrue(Intervals.plan(JSONArray().put(JSONObject().put("category", "RACE_B").put("name", "Wyścig"))).race)
+        assertEquals(Rider(285.0, 177.0, 20_000.0), Intervals.rider(JSONObject("""{"ftp":285,"lthr":177,"w_prime":null}""")))
         assertEquals(299.25, Intervals.zone5(JSONObject("""{"ftp":285,"power_zones":[55,75,90,105,120,150,999]}"""))!!, 1e-6)
     }
 }
