@@ -112,7 +112,13 @@ abstract class Tile(extension: String, typeId: String) : DataTypeImpl(extension,
 
 /** Ocena ostatniego zakrętu: miga 4 s, trzyma kolor przez minutę, potem gaśnie. */
 class CornerTile(extension: String) : Tile(extension, "zakret") {
-    override fun face(context: Context, now: Long) =
+    override fun face(context: Context, now: Long): Face = when {
+        !Store.enabled(context) -> Face("cisza", "trener wyłączony", Paints.IDLE, Color.rgb(170, 170, 170))
+        Store.mode(context) == Mode.POWER -> powerFace(Store.power?.invoke())
+        else -> cornerFace(context, now)
+    }
+
+    private fun cornerFace(context: Context, now: Long) =
         face(Store.lastCorner, now).copy(tag = tag(Store.condition(context), Store.conditionChosen(context)))
 
     override fun sample() = face(CornerEvent("Trzech Króli 7", Verdict.GOOD, -1.8, 0), BLINK_MS).copy(tag = tag(Condition.ICE, true))
@@ -129,6 +135,19 @@ class CornerTile(extension: String) : Tile(extension, "zakret") {
 
     companion object {
         private const val KEEP_MS = 60_000L
+
+        /** Tryb mocy: polecenie, a pod nim moc teraz, cel i tętno. */
+        fun powerFace(v: PowerView?): Face {
+            if (v == null) return Face("–", "trener mocy", Paints.IDLE, tag = "MOC")
+            val goal = if (v.goal.low == null) "do ${v.goal.high.toInt()}" else "cel ${v.goal.target.toInt()}"
+            val sub = "${v.watts} W · $goal" + (v.heart?.let { " · ♥ $it" } ?: "")
+            return when (v.advice) {
+                Advice.PUSH -> Face(v.advice.label, sub, Paints.AMBER, Color.BLACK, tag = "MOC")
+                Advice.EASE -> Face(v.advice.label, sub, Paints.RED, tag = "MOC")
+                Advice.HOLD -> Face(v.advice.label, sub, Paints.GREEN, tag = "MOC")
+                else -> Face(v.advice.label, sub, Paints.IDLE, tag = "MOC")
+            }
+        }
 
         /** Warunki, z którymi porównuje trener. Znak zapytania: nikt dziś nie wybrał. */
         fun tag(c: Condition, chosen: Boolean) = c.label.uppercase() + if (chosen) "" else "?"
@@ -211,6 +230,38 @@ class ConditionTile(extension: String, private val condition: Condition) : Tile(
         }
     }
 }
+
+/** Włącznik całego trenera. */
+class SwitchTile(extension: String) : Tile(extension, "wlacznik") {
+    override fun face(context: Context, now: Long) = face(Store.enabled(context))
+    override fun sample() = face(true)
+    override fun value() = 0.0
+    override fun tap(context: Context) = broadcast(context, 200, TapReceiver.SWITCH)
+
+    companion object {
+        fun face(on: Boolean) =
+            if (on) Face("Trener: tak", "dotknij: wyłącz", Paints.GREEN) else Face("Trener: nie", "dotknij: włącz", Paints.IDLE, Color.rgb(170, 170, 170))
+    }
+}
+
+/** Przełącznik: zakręty albo moc. */
+class ModeTile(extension: String) : Tile(extension, "tryb") {
+    override fun face(context: Context, now: Long) = face(Store.mode(context), Store.enabled(context))
+    override fun sample() = face(Mode.POWER, true)
+    override fun value() = 0.0
+    override fun tap(context: Context) = broadcast(context, 201, TapReceiver.MODE)
+
+    companion object {
+        fun color(m: Mode) = if (m == Mode.POWER) Color.rgb(125, 45, 160) else Color.rgb(20, 95, 200)
+
+        fun face(m: Mode, on: Boolean) = Face(m.label, if (m == Mode.POWER) "dotknij: zakręty" else "dotknij: moc", if (on) color(m) else Paints.IDLE)
+    }
+}
+
+private fun broadcast(context: Context, code: Int, extra: String): PendingIntent = PendingIntent.getBroadcast(
+    context, code, Intent(context, TapReceiver::class.java).putExtra(extra, true),
+    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+)
 
 fun clock(seconds: Int): String = "${seconds / 60}:${String.format(Locale.ROOT, "%02d", seconds % 60)}"
 

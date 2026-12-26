@@ -10,6 +10,10 @@ Dodatek do Hammerhead Karoo 3. Po każdym znanym zakręcie mówi w słuchawkach 
 | słabo | czerwony | wyraźnie gorzej niż poprzednio |
 | za ostro | czerwony | wjazd szybszy o co najmniej 3 km/h, ale bez zysku |
 
+**Dwa tryby i włącznik:** kafelek „Trener: tryb” przełącza zakręty i moc, a „Trener: włącznik” ucisza wszystko. To samo jest na ekranie dodatku.
+
+**Trener mocy:** porównuje średnią moc z 6 s z celem i mówi „mocniej”, „lżej” albo „tak trzymaj”. Cel bierze po kolei z: treningu uruchomionego na Karoo, planu dnia z Intervals (główna część treningu; wyścig 93% progu), a bez planu 100% progu. W spokojny dzień (IF ≤ 0,76) mówi tylko „lżej”. W zakrętach milczy, na zjazdach nie popędza. Hamuje też przy tętnie progowym i gdy kończy się zapas W′. Na znanej trasie po kółku wskazuje prostą z największą rezerwą. Zakręty z tego trybu nie trafiają do historii.
+
 **Bilans zakrętu:** różnica czasu względem poprzedniego przejazdu, liczona od 45 m przed zakrętem do 35 m za nim, tylko w kierunku trasy. Próg oceny to 0,5 s, bo pół sekundy na 20 zakrętach daje 10 s na kółku. Moc nie zmienia oceny: zakręty trenuje się na mocy bliskiej maksymalnej, więc szybciej znaczy lepiej. Moc służy tylko radzie „za dużo siły” przy słabym przejeździe.
 
 **Ekran zakrętu:** na górze minimapa z odcinkiem od poprzedniego do następnego zakrętu. Wybrany zakręt jest większy i w czarnej obwódce, strzałki pokazują kierunek jazdy. Górne przyciski Karoo przewijają zakręty (lewy – poprzedni, prawy – następny), dolny lewy wraca. W trakcie jazdy dotknięcie kafelka oceny otwiera ekran ostatniego zakrętu.
