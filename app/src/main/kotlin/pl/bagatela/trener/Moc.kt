@@ -502,7 +502,7 @@ class PowerCoach(private val tracks: List<Track>) {
         if (state == Advice.HOLD) {
             // Po poprawce szybkie potwierdzenie, przy równej jeździe tylko co jakiś czas.
             val every = if (goal.kind == Goal.Kind.WORKOUT) 240.0 else 75.0
-            val inBand = recent <= goal.high && (low == null || recent >= low)
+            val inBand = low != null && recent in low..goal.high
             if (!inBand || held < 4 || quiet < (if (corrected) 6.0 else every)) return null
             corrected = false
             saidAt = now
