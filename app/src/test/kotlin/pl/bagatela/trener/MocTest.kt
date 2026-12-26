@@ -54,7 +54,22 @@ class MocTest {
         assertTrue(ride(Goal.pick(Step(140.0, 160.0), null, Rider.DEFAULT)) { 90.0 }.isEmpty())
     }
 
-    @Test fun raceTargetIsLower() = assertEquals(265.05, Goal.pick(null, DayPlan("Wyścig", null, race = true), Rider.DEFAULT).target, 1e-6)
+    @Test fun raceTargetIsLapAverage() = assertEquals(255.97, Goal.pick(null, DayPlan("Wyścig", null, race = true), Rider.DEFAULT).target, 0.01)
+
+    @Test fun targetFollowsGrade() {
+        fun aim(grade: Double): Double {
+            val c = PowerCoach(emptyList())
+            c.goal = hard
+            for (i in 0..20) {
+                c.onGrade(grade, i.toDouble())
+                c.onPower(260.0, i.toDouble())
+                c.onLocation(51.0 + 7.5 * i / 110574.0, 17.0, 7.5, i.toDouble(), 0)
+            }
+            return c.aim
+        }
+        assertTrue(aim(4.0) > aim(0.0) && aim(0.0) > aim(-1.5))
+        assertEquals(1.25, aim(4.0) / aim(0.0), 1e-9)
+    }
 
     @Test fun lapReport() {
         val lap = LapReport(5, listOf(Straight(3, true, 60.0, 200.0, 265.0), Straight(4, true, 60.0, 270.0, 265.0)))

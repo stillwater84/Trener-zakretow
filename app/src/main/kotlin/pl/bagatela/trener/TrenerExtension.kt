@@ -45,7 +45,7 @@ class TrenerExtension : KarooExtension("trener", BuildConfig.VERSION_NAME) {
         Trasy.now = { done -> routes.sync(done) }
         val courses = Store.courses(this)
         tracker = CornerTracker(courses.flatMap { it.corners })
-        coach = PowerCoach(courses.map { Track(it.index, Store.asset(this, "${it.file}_mapa.csv"), it.corners) })
+        coach = PowerCoach(Store.tracks(this))
         Store.power = { coach.view(seconds()) }
         summaries = courses.associate { it.index to LapSummary(it.corners.size) }
 

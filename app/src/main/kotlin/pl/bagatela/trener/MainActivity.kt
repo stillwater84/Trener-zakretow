@@ -62,7 +62,12 @@ class MainActivity : Activity() {
             val goal = Goal.pick(null, Store.plan(this), Store.rider(this))
             when {
                 goal.kind == Goal.Kind.EASY -> "Dziś w planie spokojna jazda. Odezwie się tylko, gdy przez pół minuty będzie ponad ${goal.high.toInt()} W."
-                else -> "Cel na prostych: ${goal.target.toInt()} W. Odezwie się, gdy zaczniesz mocno jechać."
+                else -> {
+                    val flat = goal.target * Store.tracks(this).first().ratio(true)
+                    fun watts(grade: Double) = (flat * Pacing.factor(grade)).toInt()
+                    "Cel na Bagateli: średnio ${goal.target.toInt()} W z całego kółka. " +
+                        "Płasko ${watts(0.0)}, lekko pod górę ${watts(2.0)}, stromo ${watts(4.0)}, lekko w dół ${watts(-1.0)} W. Zjazd: odpoczynek."
+                }
             } + " Trening uruchomiony na Karoo ma pierwszeństwo."
         }
         page.addView(ui.text(about, 15f, false))
