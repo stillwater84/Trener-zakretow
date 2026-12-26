@@ -14,13 +14,24 @@ Dodatek do Hammerhead Karoo 3. Po każdym znanym zakręcie mówi w słuchawkach 
 
 **Trener mocy:** co sekundę porównuje średnią moc z 3 s z celem dla miejsca, w którym jesteś.
 
-- **Reakcja:** poniżej 70% celu odzywa się po 2 s (przy zerze po 1 s), przy lekkim spadku po 4 s. „Lżej” liczy z 8 s, bo krótkie depnięcie nie jest błędem.
-- **Zakręty:** milczy tylko w metrach, w których naprawdę odpuszczasz. Każdy zakręt ma własną strefę, osobno w obu kierunkach (`*_luz.csv`, mediana z mocnych kółek). Trzy sekundy za nią sprawdza już, czy ciśniesz.
+- **Reakcja:** poniżej 70% celu odzywa się po 2 s (przy zerze po 1 s), przy lekkim spadku po 4 s. „Lżej” liczy z 8 s.
+- **„Mocniej” tylko z zapasem w tętnie:** w treningu do górnej granicy strefy z planu (ok. 170), w wyścigu do progu. Bez odczytu tętna nie popędza wcale.
+- **Sufit tętna:** 6 uderzeń ponad progowe zatrzymuje od razu. W treningu zatrzymuje też minuta na progu, w wyścigu 20 s ponad 180. Po zrywie sufit spada na minutę do 175, a gdy tętno opadnie, trener pozwala wracać.
+- **Zrywy:** ponad 342 W na płaskim (399 W na stromym) dłużej niż 5 s to „Nie szarp”. Ich liczbę podaje po kółku.
+- **Waty głosem:** przed długą prostą, przed podjazdem i na finiszu, zaokrąglone do 10.
+- **Zakręty:** milczy tylko w metrach, w których naprawdę odpuszczasz. Każdy zakręt ma własną strefę, osobno w obu kierunkach (`*_luz.csv`, mediana z mocnych kółek).
 - **Nie popędza:** na zjeździe, przy hamowaniu, za szybkim kołem i tuż przed zakrętem.
-- **Tętno:** co ok. 70 s podaje wartość i ocenę. Zapas podnosi cel (w planie najwyżej do górnej granicy zakresu), granica wstrzymuje popędzanie, a 6 uderzeń ponad progowe to „Przystopuj”.
 - **Zmęczenie:** gdy trzy uwagi nic nie dały, a tętno jest wysokie, obniża cel o 2%.
+- **Linia kółka:** na Bagateli to linia oficjalnego segmentu Stravy (wiersz `l` w `*_mapa.csv`), 125 m za zakrętem 22. Od niej liczą się czasy, numer kółka i rekord.
 - **Duch:** co kilometr mówi, ile zyskujesz do najlepszego kółka w tym kierunku. Nowy rekord zapisuje sam.
 - **Cel:** trening uruchomiony na Karoo, potem plan dnia z Intervals (główna część; wyścig 97% progu), a bez planu 100% progu. Procent to wysiłek (NP), więc średnia kółka jest o 8% niższa. Na trasie z profilem (`*_profil.csv`) cel zmienia się z nachyleniem. W spokojny dzień (IF ≤ 0,76) mówi tylko „lżej”.
+
+**Wyścig:** gdy w Intervals jest wyścig na dziś, trener liczy kółka od startu jazdy. Liczbę kółek i metę bierze z opisu, np. „4 kółka, meta 600 m za linią”. Bez wpisu zakłada 4 kółka i metę na linii kółka. Na ostatnim kółku:
+
+1. Zapowiada atak na najdłuższej prostej 1,2–3 km przed metą (w styczniu: za zakrętem 11).
+2. Liczy z profilu trasy i zapasu mocy, na ile watów starczy do samej kreski. Zwykle ok. 320 W na płaskim i 400 W na podjeździe, z zapasem w tętnie ok. 335 i 430 W.
+3. Przed podjazdem i za nim sprawdza tętno. Przy 185 przed podjazdem albo 189 za nim każe trzymać zwykły cel i ruszyć 300 m przed metą.
+4. Ostatnie 130 m: wszystko.
 
 Zakręty z tego trybu nie trafiają do historii.
 

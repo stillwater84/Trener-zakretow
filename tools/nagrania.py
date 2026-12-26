@@ -34,7 +34,15 @@ CLIPS = {"idealnie": "Idealnie!", "dobrze": "Dobrze.", "rowno": "Bez zmian.", "s
          "zaczynamy": "Zaczynamy!", "tryb_zakrety": "Trener zakrętów.", "tryb_moc": "Trener mocy.",
          "trener_wlaczony": "Trener włączony.", "trener_wylaczony": "Trener wyłączony.",
          "mocny_poczatek": "Za mocny początek.", "rezerwa": "Rezerwa na prostej za zakrętem:",
-         "rowne_proste": "Równo na prostych."}
+         "rowne_proste": "Równo na prostych.",
+         "mozesz_mocniej": "Możesz mocniej.", "nie_szarp": "Nie szarp, jedź równo.", "rowniej": "Równiej, bez zrywów.",
+         "po_zrywie": "To po zrywie. Odpuść chwilę.", "wracaj": "Tętno spadło, możesz wracać.",
+         "brak_tetna": "Nie widzę tętna, więc nie popędzam.", "prosta_rowno": "Długa prosta, równo.",
+         "podjazd_rowno": "Podjazd, równo.", "linia": "Linia! Start kółka.", "szarpniecia": "Szarpnięcia:",
+         "rowna_jazda": "Równa jazda, brawo!", "ostatnie_kolko": "Ostatnie kółko!", "atak_za": "Atak za zakrętem:",
+         "zaraz_atak": "Za chwilę atak!", "atak": "Atak!", "jeszcze_nie": "Jeszcze nie. Trzymaj.",
+         "utrzymaj": "Tylko utrzymaj, nie dokładaj.", "wszystko": "Teraz wszystko, do kreski!", "dawaj": "Dawaj, dawaj, dawaj!",
+         "meta": "Meta! Brawo, to był mocny wyścig."}
 CLIPS |= {f"n{i}": f"{word.capitalize()}." for i, word in enumerate(NUMBERS)}
 TENS = {2: "dwadzieścia", 3: "trzydzieści", 4: "czterdzieści", 5: "pięćdziesiąt", 6: "sześćdziesiąt", 7: "siedemdziesiąt",
         8: "osiemdziesiąt", 9: "dziewięćdziesiąt"}
@@ -52,8 +60,20 @@ def seconds(n):
     return word + (" sekundy." if few else " sekund.")
 
 
-# Tętno 140–195 i różnica do najlepszego kółka. Zakresy muszą zgadzać się z Voice w TrenerMocy.kt.
-CLIPS |= {f"t{n}": f"Tętno sto {number(n - 100)}." for n in range(140, 196)}
+HUNDREDS = {1: "sto", 2: "dwieście", 3: "trzysta", 4: "czterysta"}
+ORDINALS = "pierwsze drugie trzecie czwarte piąte szóste siódme ósme dziewiąte dziesiąte jedenaste dwunaste".split()
+OF = {2: "dwóch", 3: "trzech", 4: "czterech", 5: "pięciu", 6: "sześciu", 7: "siedmiu", 8: "ośmiu"}
+
+
+def watts(n):
+    return (HUNDREDS[n // 100] + (" " + number(n % 100) if n % 100 else "")).capitalize() + "."
+
+
+# Tętno, waty, kółka i różnica do najlepszego kółka. Zakresy muszą zgadzać się z Voice w TrenerMocy.kt.
+CLIPS |= {f"t{n}": f"Tętno sto {number(n - 100)}." for n in range(120, 196)}
+CLIPS |= {f"w{n}": watts(n) for n in range(150, 451, 10)}
+CLIPS |= {f"k{n}": f"Kółko {ORDINALS[n - 1]}." for n in range(1, 13)}
+CLIPS |= {f"k{n}z{m}": f"Kółko {ORDINALS[n - 1]} z {OF[m]}." for m in OF for n in range(1, m)}
 CLIPS |= {f"s{n}": seconds(n) for n in range(1, 41)}
 
 

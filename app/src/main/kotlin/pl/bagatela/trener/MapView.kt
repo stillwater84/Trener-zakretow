@@ -20,13 +20,18 @@ import kotlin.math.sin
 class MapView(context: Context, text: String, private val focus: Int? = null, private val color: (Int) -> Int) : View(context) {
     private val track = ArrayList<DoubleArray>()
     private val corners = ArrayList<Pair<Int, DoubleArray>>()
+    private var line: DoubleArray? = null
     private val density = resources.displayMetrics.density
     private val squash: Double
 
     init {
         for (f in text.lines().filter { it.isNotBlank() && !it.startsWith("#") }.map { it.split(",") }) {
             val at = doubleArrayOf(f[f.size - 1].toDouble(), f[f.size - 2].toDouble())
-            if (f[0] == "t") track += at else corners += f[1].toInt() to at
+            when (f[0]) {
+                "t" -> track += at
+                "z" -> corners += f[1].toInt() to at
+                "l" -> line = at
+            }
         }
         squash = cos(Math.toRadians(track[0][1]))
     }
@@ -98,6 +103,19 @@ class MapView(context: Context, text: String, private val focus: Int? = null, pr
             paint.strokeWidth = 5 * density
             canvas.drawPath(path(segment), paint)
             arrows(canvas, { x(it) }, { y(it) })
+        }
+
+        // Linia kółka: czarna kreska w poprzek trasy.
+        line?.let { l ->
+            val i = nearest(l)
+            val a = track[(i + track.size - 1) % track.size]
+            val b = track[(i + 1) % track.size]
+            val angle = atan2((y(b) - y(a)).toDouble(), (x(b) - x(a)).toDouble()) + Math.PI / 2
+            val dx = (8 * density * cos(angle)).toFloat()
+            val dy = (8 * density * sin(angle)).toFloat()
+            paint.color = Color.BLACK
+            paint.strokeWidth = 3 * density
+            canvas.drawLine(x(l) - dx, y(l) - dy, x(l) + dx, y(l) + dy, paint)
         }
 
         // Każdy numer staje tam, gdzie najmniej zasłania trasę i inne numery.

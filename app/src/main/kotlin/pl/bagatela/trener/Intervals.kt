@@ -67,7 +67,10 @@ class Intervals(private val context: Context, private val karoo: KarooSystemServ
         /** Kilka jazd jednego dnia to jeden trening w częściach, więc limity się sumują. Wyścig nie ma limitu. */
         fun plan(events: JSONArray): DayPlan {
             val all = (0 until events.length()).map { events.getJSONObject(it) }
-            all.firstOrNull { it.optString("category").startsWith("RACE") }?.let { return DayPlan(it.optString("name"), null, race = true) }
+            all.firstOrNull { it.optString("category").startsWith("RACE") }?.let {
+                val about = it.optString("description")
+                return DayPlan(it.optString("name"), null, race = true, laps = Hints.laps(about), finish = Hints.finish(about))
+            }
             val rides = all.filter { it.optString("category") == "WORKOUT" && it.optString("type").contains("Ride") }
             val limits = rides.mapNotNull { Budget.seconds(it.optString("name"), it.optString("description")) }
             val name = rides.joinToString(" + ") { it.optString("name").substringBefore(" · Z5+") }

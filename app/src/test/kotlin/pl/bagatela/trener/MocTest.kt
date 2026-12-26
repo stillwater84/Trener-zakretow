@@ -8,7 +8,7 @@ import java.io.File
 
 class MocTest {
     /** Jazda prosto poza znaną trasą. Zwraca wszystkie nagrania po kolei. */
-    private fun ride(goal: Goal, seconds: Int = 120, bpm: Double = 150.0, grade: Double = 0.0, watts: (Int) -> Double): List<String> {
+    private fun ride(goal: Goal, seconds: Int = 120, bpm: Double? = 150.0, grade: Double = 0.0, watts: (Int) -> Double): List<String> {
         val c = PowerCoach(emptyList())
         c.goal = goal
         return (0..seconds).flatMap { i ->
@@ -131,6 +131,95 @@ class MocTest {
         assertTrue(ride(Goal.pick(Step(140.0, 160.0), null, Rider.DEFAULT)) { 90.0 }.isEmpty())
     }
 
+    private val planned = Goal.pick(null, DayPlan("Kółka", 600, ifMax = 0.8, hardPercent = 91.5), Rider.DEFAULT)
+    private val racing = Goal.pick(null, DayPlan("Wyścig", null, race = true), Rider.DEFAULT)
+    private val calls = urge + "mozesz_mocniej"
+
+    /** „Mocniej” tylko wtedy, gdy tętno na to pozwala, a bez odczytu tętna wcale. */
+    @Test fun pushesOnlyWithHeartReserve() {
+        fun lazy(bpm: Double?) = ride(planned, bpm = bpm) { if (it < 40) 260.0 else 200.0 }
+        assertTrue(lazy(158.0).toString(), lazy(158.0).let { "mozesz_mocniej" in it && "t158" in it })
+        assertTrue(lazy(172.0).none { it in calls })
+        val blind = lazy(null)
+        assertTrue(blind.toString(), "brak_tetna" in blind && blind.none { it in calls })
+    }
+
+    /** Długo wysokie tętno zatrzymuje także przy mocy w celu. W wyścigu równa jazda może trwać do 180. */
+    @Test fun longHighHeartRateStops() {
+        assertTrue("przystopuj" in ride(planned, 180, bpm = 178.0) { 250.0 })
+        assertTrue("przystopuj" !in ride(racing, 600, bpm = 179.0) { 265.0 })
+        assertTrue("przystopuj" in ride(racing, 600, bpm = 182.0) { 265.0 })
+    }
+
+    @Test fun surgeLowersHeartCeiling() {
+        val c = PowerCoach(emptyList())
+        c.goal = planned
+        val said = (0..120).flatMap { i ->
+            val t = i.toDouble()
+            c.onHeart(if (i < 70) 165.0 else 176.0, t)
+            c.onPower(if (i in 60..70) 420.0 else 255.0, t)
+            c.onLocation(51.0 + 7.5 * i / 110574.0, 17.0, 7.5, t, 0)
+        }
+        assertTrue(said.toString(), said.any { it in Voice.EVEN } && "po_zrywie" in said)
+        assertEquals(1, c.surges)
+    }
+
+    @Test fun lapLineIsStravaSegment() {
+        assertEquals(5939.5, track.line, 3.0)
+        assertEquals(22, track.lineNote().first)
+        assertEquals(Attack(11, 2365.0).corner, Finish.attack(track, 0.0, true)!!.corner)
+        assertEquals(11, Finish.attack(track, 600.0, true)!!.corner)
+    }
+
+    @Test fun countsOnlyFullLaps() {
+        val c = LapCounter(6000.0)
+        fun go(from: Int, to: Int) = (from..to step 7).count { c.move((it % 6000).toDouble()) }
+        // Start 50 m przed linią: ta linia to jeszcze nie kółko.
+        assertEquals(0, go(5950, 6100))
+        assertEquals(1, go(6100, 12_100))
+        // Skrót z 3600 m na początek pętli nie daje kółka.
+        go(100, 3600)
+        assertEquals(0, go(80, 200))
+        // Start z bocznej drogi 80 m za linią liczy pierwsze kółko.
+        c.clear()
+        assertEquals(4, go(80, 24_100))
+    }
+
+    @Test fun raceFromDescription() {
+        val text = "3mk Interkol Zimowe GP, wyścig 4/6. Traktujemy go jako start treningowy."
+        assertNull(Hints.laps(text))
+        assertNull(Hints.finish(text))
+        assertEquals(3, Hints.laps("$text 3 kółka."))
+        assertEquals(600.0, Hints.finish("4 okrążenia, meta 600 m za linią")!!, 0.0)
+        assertEquals(-100.0, Hints.finish("Meta: 100 m przed linią")!!, 0.0)
+        assertEquals(4, racing.laps)
+    }
+
+    /** Cały wyścig: kółka po kolei, atak za jedenastym, na końcu meta. */
+    @Test fun raceFinish() {
+        val points = asset("trzech_kroli_mapa.csv").lines().filter { it.startsWith("t,") }.map { r -> r.split(",").let { it[1].toDouble() to it[2].toDouble() } }
+        val c = PowerCoach(listOf(track))
+        c.goal = racing
+        c.startRide()
+        val said = ArrayList<String>()
+        var t = 0.0
+        for (lap in 0..4) for (i in points.indices) {
+            val (a, b) = points[i] to points[(i + 1) % points.size]
+            val meters = Math.hypot((b.first - a.first) * 110574, (b.second - a.second) * 69000)
+            val n = maxOf(1, (meters / 7).toInt())
+            for (k in 0 until n) {
+                t += 1
+                c.onHeart(173.0, t)
+                c.onPower(minOf(c.aim, 420.0), t)
+                said += c.onLocation(a.first + (b.first - a.first) * k / n, a.second + (b.second - a.second) * k / n, 7.0, t, 0)
+            }
+        }
+        val story = listOf("k2z4", "k3z4", "ostatnie_kolko", "atak_za", "n11", "zaraz_atak", "atak", "wszystko", "dawaj", "meta")
+        assertEquals(story, said.filter { it in story })
+        assertEquals("meta", said.last())
+        assertTrue(said.toString(), said.none { it == "przystopuj" })
+    }
+
     @Test fun raceTargetIsLapAverage() = assertEquals(255.97, Goal.pick(null, DayPlan("Wyścig", null, race = true), Rider.DEFAULT).target, 0.01)
 
     @Test fun targetFollowsGrade() {
@@ -152,6 +241,9 @@ class MocTest {
         val lap = LapReport(5, listOf(Straight(3, true, 60.0, 200.0, 265.0), Straight(4, true, 60.0, 270.0, 265.0)))
         assertEquals(listOf("kolko", "rezerwa", "n3"), lap.clips())
         assertEquals(lap, LapReport.parse(lap.text()))
+        // Kółka zapisane przez starsze wersje nie mają liczby szarpnięć.
+        assertEquals(0, LapReport.parse(lap.text().substringBeforeLast(";"))!!.surges)
+        assertEquals(listOf("kolko", "szarpniecia", "n6"), lap.copy(surges = 6).clips())
         val burned = LapReport(5, listOf(Straight(3, true, 60.0, 330.0, 265.0), Straight(4, true, 60.0, 230.0, 265.0)))
         assertTrue(burned.burned)
     }
