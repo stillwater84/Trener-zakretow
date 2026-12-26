@@ -139,7 +139,7 @@ class CornerTile(extension: String) : Tile(extension, "zakret") {
         /** Tryb mocy: polecenie, a pod nim moc teraz, cel i tętno. */
         fun powerFace(v: PowerView?): Face {
             if (v == null) return Face("–", "trener mocy", Paints.IDLE, tag = "MOC")
-            val goal = if (v.goal.low == null) "do ${v.goal.high.toInt()}" else "cel ${v.goal.target.toInt()}"
+            val goal = if (v.goal.low == null) "do ${v.goal.high.toInt()}" else "cel ${v.target}"
             val sub = "${v.watts} W · $goal" + (v.heart?.let { " · ♥ $it" } ?: "")
             return when (v.advice) {
                 Advice.PUSH -> Face(v.advice.label, sub, Paints.AMBER, Color.BLACK, tag = "MOC")

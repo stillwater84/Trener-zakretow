@@ -107,6 +107,12 @@ object Store {
         .map { it.copy(corners = Codec.corners(asset(context, "${it.file}.csv"), it.index)) }
         .also { loadedCourses = it }
 
+    /** Trasy ze śladem i profilem wysokości dla trenera mocy. */
+    fun tracks(context: Context): List<Track> = courses(context).map {
+        val profile = runCatching { asset(context, "${it.file}_profil.csv") }.getOrNull()
+        Track(it.index, asset(context, "${it.file}_mapa.csv"), it.corners, profile)
+    }
+
     fun course(context: Context, corner: Int): Course = courses(context).first { it.index == corner / Course.STEP }
 
     @Synchronized

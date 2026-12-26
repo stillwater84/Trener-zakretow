@@ -24,7 +24,39 @@ data class Rider(val ftp: Double, val lthr: Double, val reserve: Double) {
     }
 }
 
-/** Cel mocy w tej chwili. low = null: tylko pułap, trener nigdy nie popędza. */
+/**
+ * Rozkład mocy na trasie. Pod górę wat daje najwięcej czasu, z górki najmniej,
+ * więc cel zależy od nachylenia, a całość ma dać zaplanowaną średnią kółka.
+ */
+object Pacing {
+    private fun curve(x: Double, vararg p: Pair<Double, Double>): Double {
+        if (x <= p.first().first) return p.first().second
+        for (i in 1 until p.size) if (x <= p[i].first) {
+            val (a, b) = p[i - 1] to p[i]
+            return a.second + (b.second - a.second) * (x - a.first) / (b.first - a.first)
+        }
+        return p.last().second
+    }
+
+    /** Cel względem płaskiego: 1 na równym, więcej pod górę, mniej z górki. */
+    fun factor(grade: Double) = curve(grade, -3.0 to 0.55, -2.0 to 0.65, -1.0 to 0.86, 0.0 to 1.0, 2.0 to 1.10, 4.0 to 1.25)
+
+    /** Typowa prędkość (km/h) z wyścigu 15.11, do policzenia, ile czasu zajmuje dany kawałek. */
+    fun speed(grade: Double) = curve(grade, -4.0 to 33.0, -2.0 to 31.0, 0.0 to 28.0, 2.0 to 24.5, 5.0 to 16.0)
+
+    /** Średnia moc w zakrętach i na zjazdach względem średniej kółka, z jazd na Bagateli. */
+    const val CORNER = 0.97
+    const val DESCENT = 0.57
+    const val CORNER_KMH = 22.5
+
+    /** Moc odczuwana (NP) jest na takiej trasie o tyle wyższa od średniej. */
+    const val VARIABILITY = 1.08
+
+    /** Stosunek celu na płaskim do średniej kółka, gdy trasy nie znam. */
+    const val UNKNOWN = 1.05
+}
+
+/** Cel mocy w tej chwili. low = null: tylko pułap, trener nigdy nie popędza. HARD: target to średnia całego kółka. */
 data class Goal(val kind: Kind, val low: Double?, val high: Double, val target: Double) {
     enum class Kind {
         /** Krok treningu uruchomionego na Karoo. */
@@ -38,7 +70,7 @@ data class Goal(val kind: Kind, val low: Double?, val high: Double, val target: 
     }
 
     companion object {
-        const val RACE = 0.93
+        const val RACE = 0.97
         const val EASY_IF = 0.76
         const val EASY_TOP = 0.90
 
@@ -50,7 +82,8 @@ data class Goal(val kind: Kind, val low: Double?, val high: Double, val target: 
             }
             val easy = plan?.ifMax != null && plan.ifMax <= EASY_IF && plan.hardPercent == null
             if (easy) return Goal(Kind.EASY, null, rider.ftp * EASY_TOP, rider.ftp * EASY_TOP)
-            val target = rider.ftp * when {
+            // Procent z planu to wysiłek (NP). Średnia kółka jest niższa, bo po drodze są zjazdy.
+            val target = rider.ftp / Pacing.VARIABILITY * when {
                 plan?.race == true -> RACE
                 plan?.hardPercent != null -> plan.hardPercent / 100
                 else -> 1.0
@@ -96,7 +129,7 @@ object Hints {
 data class Place(val corner: Int, val forward: Boolean, val toEnd: Double?)
 
 /** Znana trasa jako pętla z zakrętami. Działa w obu kierunkach. */
-class Track(val index: Int, map: String, corners: List<Corner>) {
+class Track(val index: Int, map: String, corners: List<Corner>, profile: String? = null) {
     private val lat0: Double
     private val kx: Double
     private val xs: DoubleArray
@@ -179,12 +212,50 @@ class Track(val index: Int, map: String, corners: List<Corner>) {
         }
         last = at
         lastAt = now
-        if (direction == 0) return On(null)
-        return On(straight(at, direction > 0))
+        if (direction == 0) return On(null, null, Pacing.UNKNOWN)
+        val forward = direction > 0
+        return On(straight(at, forward), grade(at, forward), if (forward) ahead else back)
     }
 
-    /** Wynik locate: na trasie; place = null w zakręcie. */
-    class On(val place: Place?)
+    /** Wynik locate: na trasie; place = null w zakręcie. ratio = cel na płaskim do średniej kółka. */
+    class On(val place: Place?, val grade: Double?, val ratio: Double)
+
+    private val heights: List<Double> = profile?.lines()?.mapNotNull { it.trim().toDoubleOrNull() } ?: emptyList()
+
+    /** Nachylenie z profilu trasy w procentach, w kierunku jazdy. */
+    fun grade(at: Double, forward: Boolean): Double? {
+        val n = heights.size
+        if (n < 10) return null
+        val cell = length / n
+        fun height(m: Double): Double {
+            val x = ((m / cell - 0.5) % n + n) % n
+            val i = x.toInt()
+            return heights[i] + (heights[(i + 1) % n] - heights[i]) * (x - i)
+        }
+        val g = (height(at + 40) - height(at - 40)) / 80 * 100
+        return if (forward) g else -g
+    }
+
+    private val ahead by lazy { ratio(true) }
+    private val back by lazy { ratio(false) }
+
+    /** Ile musi wynosić cel na płaskim, żeby całe kółko ze zjazdami i zakrętami dało zadaną średnią. */
+    fun ratio(forward: Boolean): Double {
+        if (heights.isEmpty()) return Pacing.UNKNOWN
+        var fixed = 0.0
+        var steered = 0.0
+        var time = 0.0
+        var m = 0.0
+        while (m < length) {
+            val g = grade(m, forward)!!
+            val corner = straight(m, forward) == null
+            val dt = 1 / if (corner) Pacing.CORNER_KMH else Pacing.speed(g)
+            time += dt
+            if (corner) fixed += Pacing.CORNER * dt else if (g < PowerCoach.DOWNHILL) fixed += Pacing.DESCENT * dt else steered += Pacing.factor(g) * dt
+            m += 10
+        }
+        return (time - fixed) / steered
+    }
 
     fun straight(at: Double, forward: Boolean): Place? {
         fun ahead(m: Double) = ((if (forward) m - at else at - m) % length + length) % length
@@ -240,8 +311,9 @@ data class LapReport(val epochMs: Long, val straights: List<Straight>) {
         var t = 0.0
         val (a, b) = straights.partition { s -> (t < half).also { t += s.seconds } }
         if (a.isEmpty() || b.isEmpty()) return false
-        fun mean(l: List<Straight>) = l.sumOf { it.watts * it.seconds } / l.sumOf { it.seconds }
-        return mean(a) > 1.05 * a[0].target && mean(b) < 0.88 * mean(a)
+        // Udział celu, nie waty, bo cel zależy od nachylenia.
+        fun part(l: List<Straight>) = l.sumOf { it.watts * it.seconds } / l.sumOf { it.target * it.seconds }
+        return part(a) > 1.05 && part(b) < 0.88 * part(a)
     }
 
     /** Nagrania po kółku: jedna rzecz do poprawy. */
@@ -267,7 +339,7 @@ data class LapReport(val epochMs: Long, val straights: List<Straight>) {
 }
 
 /** To, co trener mocy pokazuje na kafelku. */
-data class PowerView(val advice: Advice, val watts: Int, val goal: Goal, val heart: Int?)
+data class PowerView(val advice: Advice, val watts: Int, val goal: Goal, val heart: Int?, val target: Int = goal.target.toInt())
 
 /**
  * Trener mocy. Porównuje moc z ostatnich sekund z celem i mówi „mocniej” albo „lżej”.
@@ -318,6 +390,13 @@ class PowerCoach(private val tracks: List<Track>) {
     var recent = 0.0
         private set
 
+    /** Cel dla miejsca, w którym jesteś: średnia z tych samych 6 s co moc. */
+    var aim = goal.target
+        private set
+    private val aims = ArrayDeque<DoubleArray>()
+    private var aimWork = 0.0
+    private var spot = goal.target
+
     private var here: Place? = null
     private var enteredAt = -1e9
     private var work = 0.0
@@ -338,7 +417,7 @@ class PowerCoach(private val tracks: List<Track>) {
 
     fun view(now: Double) = PowerView(
         if (now - lastTick > 5) Advice.WAIT else advice,
-        recent.toInt(), goal, if (now - heartAt < 5) heart.toInt() else null,
+        recent.toInt(), goal, if (now - heartAt < 5) heart.toInt() else null, aim.toInt(),
     )
 
     fun onHeart(bpm: Double?, now: Double) {
@@ -366,6 +445,7 @@ class PowerCoach(private val tracks: List<Track>) {
             if (here != null && !downhill(now)) {
                 work += watts * dt
                 worked += dt
+                aimWork += spot * dt
             }
         }
         if (fuelPart < 0.15) tired = true else if (fuelPart > 0.35) tired = false
@@ -387,6 +467,7 @@ class PowerCoach(private val tracks: List<Track>) {
         here = null
         previous = null
         headings.clear()
+        aims.clear()
         lap.clear()
         power.clear()
         hotSince = null
@@ -400,14 +481,22 @@ class PowerCoach(private val tracks: List<Track>) {
         var straights = 0
         var place: Place? = null
         var known = false
+        var ratio = Pacing.UNKNOWN
         for (t in tracks) {
             val on = t.locate(lat, lng, now) ?: continue
             known = true
             place = on.place
             line = t.crossedLine
             straights = t.straights
+            ratio = on.ratio
+            // Znana trasa: nachylenie z profilu, bez opóźnienia czujnika.
+            if (on.grade != null) onGrade(on.grade, now)
             break
         }
+        spot = if (goal.kind == Goal.Kind.HARD) goal.target * ratio * Pacing.factor(if (now - gradeAt < 5) grade else 0.0) else goal.target
+        aims.addLast(doubleArrayOf(now, spot))
+        while (now - aims.first()[0] >= WINDOW_S) aims.removeFirst()
+        aim = aims.sumOf { it[1] } / aims.size
         val bend = bending(lat, lng, now)
         if (!known) place = if (bend) null else Place(0, true, null)
         if (speed < 1.5) place = null
@@ -434,12 +523,13 @@ class PowerCoach(private val tracks: List<Track>) {
         }
         // Do bilansu kółka liczą się proste przejechane do końca, bez zjazdów i tylko przy mocnej jeździe.
         if (old?.toEnd != null && old.toEnd < 40 && worked >= 5 && armed && goal.low != null) {
-            lap += Straight(old.corner, old.forward, worked, work / worked, goal.target)
+            lap += Straight(old.corner, old.forward, worked, work / worked, aimWork / worked)
         }
         here = place
         enteredAt = now
         work = 0.0
         worked = 0.0
+        aimWork = 0.0
         spoken = 0
         candidate = Advice.WAIT
     }
@@ -481,12 +571,12 @@ class PowerCoach(private val tracks: List<Track>) {
         // Przy celu powyżej progu wysokie tętno jest wpisane w trening.
         val hot = goal.target <= rider.ftp * 1.02 && now - heartAt < 5 && hotSince.let { it != null && now - it >= 15 }
         val spent = tired && goal.kind == Goal.Kind.HARD
-        val low = goal.low
-        // Na podjeździe wat daje najwięcej czasu, więc tam wolno więcej.
-        val climb = goal.kind == Goal.Kind.HARD && now - gradeAt < 5 && grade >= CLIMB
-        val high = goal.high * if (climb) 1.12 else 1.0
+        // Zakres idzie za celem dla miejsca: pod górę wyżej, z górki niżej.
+        val scale = if (goal.kind == Goal.Kind.HARD) aim / goal.target else 1.0
+        val low = goal.low?.let { it * scale }
+        val high = goal.high * scale
         val state = when {
-            recent > high || (hot || spent) && recent > goal.target * 1.03 -> Advice.EASE
+            recent > high || (hot || spent) && recent > goal.target * scale * 1.03 -> Advice.EASE
             low != null && recent < low && !hot && !spent && speed < FAST_MPS && !downhill(now) -> Advice.PUSH
             else -> Advice.HOLD
         }
@@ -502,7 +592,7 @@ class PowerCoach(private val tracks: List<Track>) {
         if (state == Advice.HOLD) {
             // Po poprawce szybkie potwierdzenie, przy równej jeździe tylko co jakiś czas.
             val every = if (goal.kind == Goal.Kind.WORKOUT) 240.0 else 75.0
-            val inBand = low != null && recent in low..goal.high
+            val inBand = low != null && recent in low..high
             if (!inBand || held < 4 || quiet < (if (corrected) 6.0 else every)) return null
             corrected = false
             saidAt = now
@@ -553,7 +643,6 @@ class PowerCoach(private val tracks: List<Track>) {
 
         /** Spadek w procentach, od którego to zjazd: swobodne toczenie nie jest tam błędem. */
         const val DOWNHILL = -2.0
-        const val CLIMB = 3.0
 
         /** Szybciej niż 38 km/h to zjazd: dokładanie niewiele daje. */
         const val FAST_MPS = 38 / 3.6
