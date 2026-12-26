@@ -25,7 +25,10 @@ class Intervals(private val context: Context, private val karoo: KarooSystemServ
                 } else {
                     Store.savePlan(context, day, plan)
                     get("sport-settings/Ride", key) { c, b ->
-                        if (c == 200) runCatching { zone5(JSONObject(b)) }.getOrNull()?.let { Store.saveThreshold(context, it, true) }
+                        if (c == 200) {
+                            runCatching { zone5(JSONObject(b)) }.getOrNull()?.let { Store.saveThreshold(context, it, true) }
+                            runCatching { rider(JSONObject(b)) }.getOrNull()?.let { Store.saveRider(context, it) }
+                        }
                         done(true, "połączone")
                     }
                 }
@@ -64,11 +67,23 @@ class Intervals(private val context: Context, private val karoo: KarooSystemServ
         /** Kilka jazd jednego dnia to jeden trening w częściach, więc limity się sumują. Wyścig nie ma limitu. */
         fun plan(events: JSONArray): DayPlan {
             val all = (0 until events.length()).map { events.getJSONObject(it) }
-            all.firstOrNull { it.optString("category").startsWith("RACE") }?.let { return DayPlan(it.optString("name"), null) }
+            all.firstOrNull { it.optString("category").startsWith("RACE") }?.let { return DayPlan(it.optString("name"), null, race = true) }
             val rides = all.filter { it.optString("category") == "WORKOUT" && it.optString("type").contains("Ride") }
             val limits = rides.mapNotNull { Budget.seconds(it.optString("name"), it.optString("description")) }
             val name = rides.joinToString(" + ") { it.optString("name").substringBefore(" · Z5+") }
-            return DayPlan(name, if (limits.isEmpty()) null else limits.sum())
+            val text = rides.map { it.optString("description") }
+            return DayPlan(
+                name, if (limits.isEmpty()) null else limits.sum(),
+                ifMax = text.mapNotNull { Hints.ifMax(it) }.maxOrNull(),
+                hardPercent = text.firstNotNullOfOrNull { Hints.hardPercent(it) },
+            )
+        }
+
+        /** Próg mocy, tętno progowe i zapas W′. Brakujące wartości zastępują domyślne. */
+        fun rider(settings: JSONObject): Rider? {
+            val d = Rider.DEFAULT
+            val ftp = settings.optDouble("ftp", 0.0).takeIf { it > 50 } ?: return null
+            return Rider(ftp, settings.optDouble("lthr", 0.0).takeIf { it > 100 } ?: d.lthr, settings.optDouble("w_prime", 0.0).takeIf { it > 5000 } ?: d.reserve)
         }
 
         /** power_zones to górne granice stref w procentach FTP, więc Z5 zaczyna się nad czwartą. */

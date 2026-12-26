@@ -8,7 +8,15 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 /** Limit na dziś z Intervals. seconds = null, gdy plan nie ma limitu. */
-data class DayPlan(val name: String, val seconds: Int?)
+data class DayPlan(
+    val name: String,
+    val seconds: Int?,
+    val race: Boolean = false,
+    /** Limit IF z opisu, np. 0.72. */
+    val ifMax: Double? = null,
+    /** Moc głównej części treningu w procentach progu. */
+    val hardPercent: Double? = null,
+)
 
 /** Ocena przejazdu: werdykt, nagranie do odtworzenia i bilans względem poprzedniego. */
 data class Judged(val verdict: Verdict, val clip: String, val balance: Double?)
@@ -19,6 +27,7 @@ data class CornerEvent(val corner: String, val verdict: Verdict, val balance: Do
 /** Wspólne dane usługi, kafelków i ekranu. Wszystko zostaje w pamięci Karoo. */
 object Store {
     private const val FILE = "przejazdy.csv"
+    private const val LAPS = "kolka.csv"
     private const val DEFAULT_THRESHOLD = 299.25
     const val UNDO_MS = 10_000L
     private var loadedCourses: List<Course>? = null
@@ -36,6 +45,53 @@ object Store {
     /** Usługa podpina tu głos, żeby kafelki mogły potwierdzać dotknięcie. */
     @Volatile
     var say: ((List<String>) -> Unit)? = null
+
+    /** Stan trenera mocy dla kafelka. Podpina go usługa. */
+    @Volatile
+    var power: (() -> PowerView)? = null
+
+    /** Włącznik całego trenera. Wyłączony milczy, ale zakręty i minuty zapisuje dalej. */
+    fun enabled(context: Context) = prefs(context).getBoolean("wlaczony", true)
+
+    /** Zwraca nagranie z potwierdzeniem. */
+    fun setEnabled(context: Context, on: Boolean): List<String> {
+        prefs(context).edit().putBoolean("wlaczony", on).apply()
+        return listOf(if (on) "trener_wlaczony" else "trener_wylaczony") + if (on) listOf(mode(context).clip) else emptyList()
+    }
+
+    fun mode(context: Context) = Mode.of(prefs(context).getInt("tryb", 0))
+
+    fun setMode(context: Context, mode: Mode): List<String> {
+        prefs(context).edit().putInt("tryb", mode.code).apply()
+        return if (enabled(context)) listOf(mode.clip) else emptyList()
+    }
+
+    /** Próg, tętno progowe i zapas z Intervals, a bez połączenia próg z ustawień Karoo. */
+    fun rider(context: Context): Rider {
+        val p = prefs(context)
+        val d = Rider.DEFAULT
+        fun number(name: String) = p.getFloat(name, 0f).toDouble().takeIf { it > 0 }
+        return Rider(number("ftp_intervals") ?: number("ftp_karoo") ?: d.ftp, number("lthr") ?: d.lthr, number("zapas") ?: d.reserve)
+    }
+
+    fun saveKarooFtp(context: Context, ftp: Double) = prefs(context).edit().putFloat("ftp_karoo", ftp.toFloat()).apply()
+
+    fun saveRider(context: Context, r: Rider) = prefs(context).edit()
+        .putFloat("ftp_intervals", r.ftp.toFloat()).putFloat("lthr", r.lthr.toFloat()).putFloat("zapas", r.reserve.toFloat()).apply()
+
+    /** Kółka z trybu mocy, od najstarszego. */
+    fun laps(context: Context): List<LapReport> {
+        val file = File(context.filesDir, LAPS)
+        return if (file.exists()) file.readLines().mapNotNull { LapReport.parse(it) } else emptyList()
+    }
+
+    fun saveLap(context: Context, lap: LapReport) {
+        try {
+            File(context.filesDir, LAPS).writeText((laps(context) + lap).takeLast(30).joinToString("\n") { it.text() })
+        } catch (e: java.io.IOException) {
+            Log.w("Trener", "Nie zapisano kółka", e)
+        }
+    }
 
     /** Ostatni wybór warunków, do cofnięcia przez 10 s. */
     private class Choice(val condition: Condition, val at: Long, val before: Condition, val calibratedBefore: Long, val changes: List<Pair<Pass, Pass>>)
@@ -185,12 +241,15 @@ object Store {
     fun plan(context: Context): DayPlan? {
         val p = prefs(context)
         if (p.getString("plan_dzien", "") != LocalDate.now().toString()) return null
-        return DayPlan(p.getString("plan_nazwa", "") ?: "", p.getInt("plan_limit", -1).takeIf { it >= 0 })
+        return DayPlan(p.getString("plan_nazwa", "") ?: "", p.getInt("plan_limit", -1).takeIf { it >= 0 },
+            p.getBoolean("plan_wyscig", false),
+            p.getFloat("plan_if", 0f).takeIf { it > 0 }?.toDouble(), p.getFloat("plan_moc", 0f).takeIf { it > 0 }?.toDouble())
     }
 
     fun savePlan(context: Context, day: String, plan: DayPlan) {
         prefs(context).edit().putString("plan_dzien", day).putString("plan_nazwa", plan.name)
-            .putInt("plan_limit", plan.seconds ?: -1).apply()
+            .putInt("plan_limit", plan.seconds ?: -1).putBoolean("plan_wyscig", plan.race)
+            .putFloat("plan_if", plan.ifMax?.toFloat() ?: 0f).putFloat("plan_moc", plan.hardPercent?.toFloat() ?: 0f).apply()
     }
 
     /** Klucz do Intervals nigdy nie trafia do dziennika, historii ani na GitHuba. */

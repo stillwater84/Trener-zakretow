@@ -1,8 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Osobisty trener</string>
-    <string name="zakret">Ocena zakrętu</string>
-    <string name="zakret_opis">Miga po każdym zakręcie: zielony lepiej, szary bez zmian, czerwony gorzej</string>
+    <string name="zakret">Trener</string>
+    <string name="zakret_opis">Zakręty: ocena po każdym zakręcie. Moc: mocniej, trzymaj albo lżej</string>
+    <string name="wlacznik">Trener: włącznik</string>
+    <string name="wlacznik_opis">Dotknij, żeby włączyć albo wyciszyć trenera</string>
+    <string name="tryb">Trener: tryb</string>
+    <string name="tryb_opis">Dotknij, żeby przełączyć między zakrętami a mocą</string>
     <string name="minuty">Mocne minuty</string>
     <string name="minuty_opis">Czas w strefach Z5–Z7 dzisiaj i limit z planu w Intervals</string>
     <string name="warunki_sucho">Warunki: sucho</string>
