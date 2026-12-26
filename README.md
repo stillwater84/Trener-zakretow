@@ -12,7 +12,17 @@ Dodatek do Hammerhead Karoo 3. Po każdym znanym zakręcie mówi w słuchawkach 
 
 **Dwa tryby i włącznik:** kafelek „Trener: tryb” przełącza zakręty i moc, a „Trener: włącznik” ucisza wszystko. To samo jest na ekranie dodatku.
 
-**Trener mocy:** porównuje średnią moc z 6 s z celem i mówi „mocniej”, „lżej” albo „tak trzymaj”. Cel bierze po kolei z: treningu uruchomionego na Karoo, planu dnia z Intervals (główna część treningu; wyścig 97% progu), a bez planu 100% progu. Procent to wysiłek (NP), więc średnia kółka jest o 8% niższa. Na trasie z profilem (`*_profil.csv`) cel zmienia się z nachyleniem tak, żeby całe kółko ze zjazdami i zakrętami dało tę średnią. W spokojny dzień (IF ≤ 0,76) mówi tylko „lżej”. W zakrętach milczy, na zjazdach nie popędza. Hamuje też przy tętnie progowym i gdy kończy się zapas W′. Na znanej trasie po kółku wskazuje prostą z największą rezerwą. Zakręty z tego trybu nie trafiają do historii.
+**Trener mocy:** co sekundę porównuje średnią moc z 3 s z celem dla miejsca, w którym jesteś.
+
+- **Reakcja:** poniżej 70% celu odzywa się po 2 s (przy zerze po 1 s), przy lekkim spadku po 4 s. „Lżej” liczy z 8 s, bo krótkie depnięcie nie jest błędem.
+- **Zakręty:** milczy tylko w metrach, w których naprawdę odpuszczasz. Każdy zakręt ma własną strefę, osobno w obu kierunkach (`*_luz.csv`, mediana z mocnych kółek). Trzy sekundy za nią sprawdza już, czy ciśniesz.
+- **Nie popędza:** na zjeździe, przy hamowaniu, za szybkim kołem i tuż przed zakrętem.
+- **Tętno:** co ok. 70 s podaje wartość i ocenę. Zapas podnosi cel (w planie najwyżej do górnej granicy zakresu), granica wstrzymuje popędzanie, a 6 uderzeń ponad progowe to „Przystopuj”.
+- **Zmęczenie:** gdy trzy uwagi nic nie dały, a tętno jest wysokie, obniża cel o 2%.
+- **Duch:** co kilometr mówi, ile zyskujesz do najlepszego kółka w tym kierunku. Nowy rekord zapisuje sam.
+- **Cel:** trening uruchomiony na Karoo, potem plan dnia z Intervals (główna część; wyścig 97% progu), a bez planu 100% progu. Procent to wysiłek (NP), więc średnia kółka jest o 8% niższa. Na trasie z profilem (`*_profil.csv`) cel zmienia się z nachyleniem. W spokojny dzień (IF ≤ 0,76) mówi tylko „lżej”.
+
+Zakręty z tego trybu nie trafiają do historii.
 
 **Bilans zakrętu:** różnica czasu względem poprzedniego przejazdu, liczona od 45 m przed zakrętem do 35 m za nim, tylko w kierunku trasy. Próg oceny to 0,5 s, bo pół sekundy na 20 zakrętach daje 10 s na kółku. Moc nie zmienia oceny: zakręty trenuje się na mocy bliskiej maksymalnej, więc szybciej znaczy lepiej. Moc służy tylko radzie „za dużo siły” przy słabym przejeździe.
 
