@@ -45,7 +45,7 @@ class TrenerExtension : KarooExtension("trener", BuildConfig.VERSION_NAME) {
         Trasy.now = { done -> routes.sync(done) }
         val courses = Store.courses(this)
         tracker = CornerTracker(courses.flatMap { it.corners })
-        coach = PowerCoach(Store.tracks(this))
+        coach = PowerCoach(Store.tracks(this)).also { it.bests = Store.bests(this) }
         Store.power = { coach.view(seconds()) }
         summaries = courses.associate { it.index to LapSummary(it.corners.size) }
 
@@ -160,9 +160,11 @@ class TrenerExtension : KarooExtension("trener", BuildConfig.VERSION_NAME) {
         val clips = coach.onLocation(here.lat, here.lng, speed, now, System.currentTimeMillis())
         coach.finished?.let { Store.saveLap(this, it) }
         coach.finished = null
+        coach.newBest?.let { Store.saveBest(this, it) }
+        coach.newBest = null
         if (clips.isNotEmpty()) {
-            Log.i("Trener", "Moc: $clips ${coach.recent.toInt()} W, cel ${coach.goal}")
-            say(clips)
+            Log.i("Trener", "Moc: $clips ${coach.recent.toInt()} W, cel ${coach.aim.toInt()}, ${coach.pulse}")
+            if (Store.enabled(this)) speaker.say(clips, fresh = true)
         }
     }
 

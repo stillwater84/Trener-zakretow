@@ -28,6 +28,7 @@ data class CornerEvent(val corner: String, val verdict: Verdict, val balance: Do
 object Store {
     private const val FILE = "przejazdy.csv"
     private const val LAPS = "kolka.csv"
+    private const val GHOST = "duch.csv"
     private const val DEFAULT_THRESHOLD = 299.25
     const val UNDO_MS = 10_000L
     private var loadedCourses: List<Course>? = null
@@ -110,7 +111,22 @@ object Store {
     /** Trasy ze śladem i profilem wysokości dla trenera mocy. */
     fun tracks(context: Context): List<Track> = courses(context).map {
         val profile = runCatching { asset(context, "${it.file}_profil.csv") }.getOrNull()
-        Track(it.index, asset(context, "${it.file}_mapa.csv"), it.corners, profile)
+        val slack = runCatching { asset(context, "${it.file}_luz.csv") }.getOrNull()
+        Track(it.index, asset(context, "${it.file}_mapa.csv"), it.corners, profile, slack)
+    }
+
+    /** Najlepsze kółka dla ducha: zapisane na Karoo, a dopóki ich nie ma, te z dodatku. */
+    fun bests(context: Context): Map<Int, DoubleArray> {
+        val file = File(context.filesDir, GHOST)
+        return Ghost.parse(asset(context, "duch.csv")) + if (file.exists()) Ghost.parse(file.readText()) else emptyMap()
+    }
+
+    fun saveBest(context: Context, best: Pair<Int, DoubleArray>) {
+        try {
+            File(context.filesDir, GHOST).writeText(Ghost.text(bests(context) + best, System.currentTimeMillis()))
+        } catch (e: java.io.IOException) {
+            Log.w("Trener", "Nie zapisano najlepszego kółka", e)
+        }
     }
 
     fun course(context: Context, corner: Int): Course = courses(context).first { it.index == corner / Course.STEP }

@@ -24,8 +24,10 @@ class Speaker(private val context: Context) {
     private val queue = ArrayDeque<String>()
     private var player: MediaPlayer? = null
 
-    fun say(clips: List<String>) {
+    /** fresh: nieaktualne komunikaty z kolejki przepadają, bo spóźniona uwaga jest gorsza niż żadna. */
+    fun say(clips: List<String>, fresh: Boolean = false) {
         main.post {
+            if (fresh) queue.clear()
             queue.addAll(clips)
             if (player == null) {
                 audio.requestAudioFocus(focus)

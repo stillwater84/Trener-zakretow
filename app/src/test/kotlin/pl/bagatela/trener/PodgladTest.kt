@@ -66,6 +66,8 @@ class PodgladTest {
             "moc_mocniej" to CornerTile.powerFace(view(Advice.PUSH, 214)),
             "moc_lzej" to CornerTile.powerFace(view(Advice.EASE, 352)),
             "moc_trzymaj" to CornerTile.powerFace(view(Advice.HOLD, 266)),
+            "moc_stop" to CornerTile.powerFace(view(Advice.STOP, 300).copy(heart = 185, pulse = Pulse.STOP)),
+            "moc_zapas" to CornerTile.powerFace(view(Advice.PUSH, 214).copy(heart = 151, pulse = Pulse.RESERVE)),
             "moc_zakret" to CornerTile.powerFace(view(Advice.CORNER, 120)),
             "wlacznik_tak" to SwitchTile.face(true),
             "wlacznik_nie" to SwitchTile.face(false),
@@ -186,6 +188,12 @@ class PodgladTest {
         assertEquals(4, Store.history(context).of(5, Condition.MUD).size)
         saved.delete()
         Store.forget()
+    }
+
+    /** Każde słowo trenera mocy musi mieć nagranie, inaczej w słuchawkach byłaby cisza. */
+    @Test fun everyVoiceIsRecorded() {
+        val missing = Voice.all.filter { context.resources.getIdentifier(it, "raw", context.packageName) == 0 }
+        assertTrue("Brak nagrań: $missing", missing.isEmpty())
     }
 
     @Test fun planFromIntervals() {

@@ -37,7 +37,7 @@ class MainActivity : Activity() {
         page.addView(header)
         val phones = if (Speaker.headphones(this)) "połączone" else "brak, połącz w ustawieniach Karoo"
         page.addView(ui.text("Słuchawki: $phones\nUsługa: ${if (Store.connected) "działa" else "czeka na Karoo"}", 15f, false))
-        button("Próba głosu") { speaker.say(listOf("gotowy", "dobrze", "rowno", "mniej_hamuj", "szybciej_wyjedz", "smielej_wjedz", "za_ostro", "za_duzo_sily", "mocniej", "docisnij", "lzej", "trzymaj")) }
+        button("Próba głosu") { speaker.say(listOf("gotowy", "dobrze", "rowno", "mniej_hamuj", "szybciej_wyjedz", "smielej_wjedz", "za_ostro", "za_duzo_sily", "halo", "docisnij", "dluga_prosta", "t165", "zapas_tetna", "szybciej_o", "s3", "noga_podaje", "przystopuj")) }
         switches()
         if (Store.mode(this) == Mode.POWER) laps()
         routes()
@@ -97,6 +97,21 @@ class MainActivity : Activity() {
 
     /** Ostatnie kółko: proste, na których zostało najwięcej czasu. */
     private fun laps() {
+        val best = Store.bests(this)
+        if (best.isNotEmpty()) {
+            title("Najlepsze kółka")
+            page.addView(
+                ui.text(
+                    Store.courses(this).flatMap { c ->
+                        listOf(true to "", false to " w drugą stronę").mapNotNull { (forward, note) ->
+                            best[Ghost.key(c.index, forward)]?.let { "${c.name}$note: ${clock(it.last().toInt())}" }
+                        }
+                    }.joinToString("\n"),
+                    16f, false,
+                ),
+            )
+            page.addView(ui.text("Co kilometr usłyszysz, ile zyskujesz albo tracisz.", 14f, false, Color.DKGRAY))
+        }
         val lap = Store.laps(this).lastOrNull() ?: return
         title("Rezerwy na prostych")
         val day = SimpleDateFormat("d.MM, HH:mm", Locale.forLanguageTag("pl")).format(Date(lap.epochMs))

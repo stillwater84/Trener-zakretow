@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class MocTest {
     /** Jazda prosto poza znaną trasą. Zwraca wszystkie nagrania po kolei. */
@@ -20,6 +21,82 @@ class MocTest {
     }
 
     private val hard = Goal.pick(null, null, Rider.DEFAULT)
+    private val urge = Voice.PUSH + Voice.WAKE + "zapas_cisnij"
+
+    private fun asset(name: String) = File("src/main/assets/$name").readText()
+
+    private val track = Track(0, asset("trzech_kroli_mapa.csv"), Codec.corners(asset("trzech_kroli.csv")), asset("trzech_kroli_profil.csv"), asset("trzech_kroli_luz.csv"))
+
+    /** Noga staje: uwaga pada w ciągu 3 sekund, nie po dziesięciu. */
+    @Test fun wakesUpWithinThreeSeconds() {
+        val c = PowerCoach(emptyList())
+        c.goal = hard
+        val said = (0..80).flatMap { i ->
+            val t = i.toDouble()
+            c.onHeart(150.0, t)
+            c.onPower(if (i < 60) 280.0 else 0.0, t)
+            c.onLocation(51.0 + 6.5 * i / 110574.0, 17.0, 6.5, t, 0).map { i to it }
+        }
+        assertTrue(said.toString(), said.first { it.second in urge }.first in 61..63)
+    }
+
+    @Test fun stopsAtVeryHighHeartRate() {
+        val said = ride(hard, bpm = 188.0) { 280.0 }
+        assertTrue("przystopuj" in said && "t188" in said)
+        assertTrue(said.none { it in urge || it in Voice.HYPE })
+    }
+
+    /** Zapas w tętnie podnosi cel, ale w planie najwyżej do górnej granicy zakresu. */
+    @Test fun heartReserveRaisesTarget() {
+        val c = PowerCoach(emptyList())
+        c.goal = Goal.pick(null, DayPlan("Kółka", 600, ifMax = 0.8, hardPercent = 91.5), Rider.DEFAULT)
+        for (i in 0..1500) {
+            val t = i.toDouble()
+            c.onHeart(148.0, t)
+            c.onPower(255.0, t)
+            c.onLocation(51.0 + 6.5 * i / 110574.0, 17.0, 6.5, t, 0)
+        }
+        assertEquals(1.04, c.bias, 1e-9)
+    }
+
+    /** Milczenie w zakręcie trwa kilkanaście metrów, a nie osiemdziesiąt. */
+    @Test fun cornersAreShort() {
+        for (forward in listOf(true, false)) {
+            val quiet = (0 until 6000).count { track.straight(it.toDouble(), forward) == null }
+            assertTrue("$quiet m", quiet in 300..900)
+        }
+        assertTrue(track.straights(true) >= 15)
+        assertTrue(track.ratio(true) in 1.0..1.15)
+    }
+
+    @Test fun ghostComparesLaps() {
+        fun lap(speed: Double): DoubleArray {
+            val g = Ghost(6000.0)
+            g.begin(0.0)
+            var t = 0.0
+            var m = 0.0
+            while (m + speed < 6000) {
+                t += 1
+                m += speed
+                g.pass(m, t)
+            }
+            return g.finish(m + speed - 6000, t + 1)!!
+        }
+        val slow = lap(6.0)
+        assertEquals(1000.0, slow.last(), 0.5)
+        assertEquals(60, slow.size - 1)
+        assertEquals(listOf("szybciej_o", "s12"), Ghost.clips(-12.2))
+        assertEquals(listOf("rowno_z_rekordem"), Ghost.clips(0.3))
+        assertTrue(Ghost.clips(55.0).isEmpty())
+        val key = Ghost.key(0, true)
+        assertEquals(slow.last(), Ghost.parse(Ghost.text(mapOf(key to slow), 1))[key]!!.last(), 0.06)
+        assertEquals(61, Ghost.parse(asset("duch.csv"))[key]!!.size)
+        // Skrót przez las nie robi rekordu.
+        val g = Ghost(6000.0)
+        g.begin(0.0)
+        g.pass(500.0, 60.0)
+        assertNull(g.finish(5.0, 900.0))
+    }
 
     @Test fun quietUntilHardRiding() {
         assertTrue(ride(hard) { 150.0 }.isEmpty())
@@ -33,8 +110,8 @@ class MocTest {
     }
 
     @Test fun neverPushesDownhillOrAtThresholdHeartRate() {
-        assertTrue(ride(hard, grade = -4.0) { if (it < 40) 280.0 else 200.0 }.none { it == "mocniej" || it == "docisnij" })
-        assertTrue(ride(hard, bpm = 180.0) { if (it < 40) 280.0 else 200.0 }.none { it == "mocniej" || it == "docisnij" })
+        assertTrue(ride(hard, grade = -4.0) { if (it < 40) 280.0 else 200.0 }.none { it in urge })
+        assertTrue(ride(hard, bpm = 180.0) { if (it < 40) 280.0 else 200.0 }.none { it in urge })
     }
 
     @Test fun easyDayOnlyEases() {
@@ -68,7 +145,7 @@ class MocTest {
             return c.aim
         }
         assertTrue(aim(4.0) > aim(0.0) && aim(0.0) > aim(-1.5))
-        assertEquals(1.25, aim(4.0) / aim(0.0), 1e-9)
+        assertEquals(1.30, aim(4.0) / aim(0.0), 1e-9)
     }
 
     @Test fun lapReport() {
