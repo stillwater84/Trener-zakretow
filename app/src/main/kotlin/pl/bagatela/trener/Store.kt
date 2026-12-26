@@ -16,6 +16,9 @@ data class DayPlan(
     val ifMax: Double? = null,
     /** Moc głównej części treningu w procentach progu. */
     val hardPercent: Double? = null,
+    /** Wyścig: liczba kółek i miejsce mety z opisu. finish: metry za linią kółka, minus to przed nią. */
+    val laps: Int? = null,
+    val finish: Double? = null,
 )
 
 /** Ocena przejazdu: werdykt, nagranie do odtworzenia i bilans względem poprzedniego. */
@@ -28,7 +31,9 @@ data class CornerEvent(val corner: String, val verdict: Verdict, val balance: Do
 object Store {
     private const val FILE = "przejazdy.csv"
     private const val LAPS = "kolka.csv"
-    private const val GHOST = "duch.csv"
+
+    /** Czasy liczone od linii oficjalnego segmentu. Wersja 4.0 liczyła od innego miejsca, więc jej plik „duch.csv” pomijam. */
+    private const val GHOST = "duch_segment.csv"
     private const val DEFAULT_THRESHOLD = 299.25
     const val UNDO_MS = 10_000L
     private var loadedCourses: List<Course>? = null
@@ -139,8 +144,31 @@ object Store {
         // Zakręt dodany w nowej wersji dostaje przejazdy odtworzone z wcześniejszych jazd.
         val seed = Codec.passes(asset(context, "start.csv"))
         val known = passes.map { it.corner }.toSet()
-        return History(passes + seed.filter { it.corner !in known }).also { loadedHistory = it }
+        val fixed = dryDay(context, passes)
+        return History((fixed ?: passes) + seed.filter { it.corner !in known }).also {
+            loadedHistory = it
+            if (fixed != null) saveHistory(context, it)
+        }
     }
+
+    /**
+     * 26.12.2026 trasa była sucha, a jazda zapisała się jako błoto. Raz, przy pierwszym uruchomieniu tej wersji,
+     * wszystkie przejazdy z tego dnia przechodzą na „Sucho”. null = nie ma czego poprawiać.
+     */
+    private fun dryDay(context: Context, passes: List<Pass>): List<Pass>? {
+        val p = prefs(context)
+        if (p.getBoolean(DRY_DAY, false)) return null
+        val zone = ZoneId.systemDefault()
+        val day = LocalDate.of(2026, 12, 26)
+        val hours = day.atStartOfDay(zone).toInstant().toEpochMilli() until day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val edit = p.edit().putBoolean(DRY_DAY, true)
+        if (p.getString("warunki_dzien", "") == day.toString()) edit.putInt("warunki", Condition.DRY.code)
+        edit.apply()
+        return if (passes.none { it.epochMs in hours && it.condition != Condition.DRY }) null
+        else passes.map { if (it.epochMs in hours) it.copy(condition = Condition.DRY) else it }
+    }
+
+    internal const val DRY_DAY = "sucho_2026_12_26"
 
     /** Ocenia przejazd względem poprzedniego, dopisuje go do historii i zapisuje. */
     @Synchronized
@@ -270,13 +298,15 @@ object Store {
         if (p.getString("plan_dzien", "") != LocalDate.now().toString()) return null
         return DayPlan(p.getString("plan_nazwa", "") ?: "", p.getInt("plan_limit", -1).takeIf { it >= 0 },
             p.getBoolean("plan_wyscig", false),
-            p.getFloat("plan_if", 0f).takeIf { it > 0 }?.toDouble(), p.getFloat("plan_moc", 0f).takeIf { it > 0 }?.toDouble())
+            p.getFloat("plan_if", 0f).takeIf { it > 0 }?.toDouble(), p.getFloat("plan_moc", 0f).takeIf { it > 0 }?.toDouble(),
+            p.getInt("plan_kolka", 0).takeIf { it > 0 }, p.getFloat("plan_meta", Float.NaN).takeIf { !it.isNaN() }?.toDouble())
     }
 
     fun savePlan(context: Context, day: String, plan: DayPlan) {
         prefs(context).edit().putString("plan_dzien", day).putString("plan_nazwa", plan.name)
             .putInt("plan_limit", plan.seconds ?: -1).putBoolean("plan_wyscig", plan.race)
-            .putFloat("plan_if", plan.ifMax?.toFloat() ?: 0f).putFloat("plan_moc", plan.hardPercent?.toFloat() ?: 0f).apply()
+            .putFloat("plan_if", plan.ifMax?.toFloat() ?: 0f).putFloat("plan_moc", plan.hardPercent?.toFloat() ?: 0f)
+            .putInt("plan_kolka", plan.laps ?: 0).putFloat("plan_meta", plan.finish?.toFloat() ?: Float.NaN).apply()
     }
 
     /** Klucz do Intervals nigdy nie trafia do dziennika, historii ani na GitHuba. */
