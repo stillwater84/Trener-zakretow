@@ -96,7 +96,9 @@ abstract class Tile(extension: String, typeId: String) : DataTypeImpl(extension,
             val scale = if (face.tag.isEmpty()) 1f else 0.9f
             line(views, R.id.glowny, face.main, face.ink, height * 0.46f * scale, width * 0.92f, Typeface.DEFAULT_BOLD)
             line(views, R.id.opis, face.sub, face.ink, height * 0.23f * scale, width * 0.92f, Typeface.DEFAULT)
-            line(views, R.id.znak, face.tag, face.ink, maxOf(height * 0.13f, 17f), width * 0.5f, Typeface.DEFAULT_BOLD)
+            // Na niskim kafelku długi znak wchodziłby na polecenie.
+            val tag = if (height < 130 && face.tag.length > 7) "" else face.tag
+            line(views, R.id.znak, tag, face.ink, maxOf(height * 0.13f, 17f), width * 0.5f, Typeface.DEFAULT_BOLD)
             return views
         }
 
