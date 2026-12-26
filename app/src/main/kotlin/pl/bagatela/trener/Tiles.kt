@@ -141,11 +141,13 @@ class CornerTile(extension: String) : Tile(extension, "zakret") {
             if (v == null) return Face("–", "trener mocy", Paints.IDLE, tag = "MOC")
             val goal = if (v.goal.low == null) "do ${v.goal.high.toInt()}" else "cel ${v.target}"
             val sub = "${v.watts} W · $goal" + (v.heart?.let { " · ♥ $it" } ?: "")
+            val tag = if (v.pulse == Pulse.NONE) "MOC" else "TĘTNO ${v.pulse.label}"
             return when (v.advice) {
-                Advice.PUSH -> Face(v.advice.label, sub, Paints.AMBER, Color.BLACK, tag = "MOC")
-                Advice.EASE -> Face(v.advice.label, sub, Paints.RED, tag = "MOC")
-                Advice.HOLD -> Face(v.advice.label, sub, Paints.GREEN, tag = "MOC")
-                else -> Face(v.advice.label, sub, Paints.IDLE, tag = "MOC")
+                Advice.PUSH -> Face(v.advice.label, sub, Paints.AMBER, Color.BLACK, tag = tag)
+                Advice.EASE -> Face(v.advice.label, sub, Paints.RED, tag = tag)
+                Advice.STOP -> Face(v.advice.label, sub, Paints.RED, blink = true, tag = tag)
+                Advice.HOLD -> Face(v.advice.label, sub, Paints.GREEN, tag = tag)
+                else -> Face(v.advice.label, sub, Paints.IDLE, tag = tag)
             }
         }
 

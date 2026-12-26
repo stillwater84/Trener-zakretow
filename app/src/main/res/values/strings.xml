@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">Osobisty trener</string>
     <string name="zakret">Trener</string>
-    <string name="zakret_opis">Zakręty: ocena po każdym zakręcie. Moc: mocniej, trzymaj albo lżej</string>
+    <string name="zakret_opis">Zakręty: ocena po każdym zakręcie. Moc: mocniej, trzymaj, lżej albo przystopuj</string>
     <string name="wlacznik">Trener: włącznik</string>
     <string name="wlacznik_opis">Dotknij, żeby włączyć albo wyciszyć trenera</string>
     <string name="tryb">Trener: tryb</string>

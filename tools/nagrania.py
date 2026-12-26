@@ -19,12 +19,42 @@ CLIPS = {"idealnie": "Idealnie!", "dobrze": "Dobrze.", "rowno": "Bez zmian.", "s
          "wzorzec": "Wzorzec: ostatnie kółko.", "smielej_wjedz": "Śmielej wjedź.", "mniej_hamuj": "Mniej hamuj.",
          "szybciej_wyjedz": "Szybciej wyjedź.", "za_duzo_sily": "Za dużo siły.", "do_poprawy": "Do poprawy:",
          "gotowy": "Trener gotowy.", "nie_wybrano": "Nie wybrano.",
-         "mocniej": "Mocniej!", "docisnij": "Dawaj, dociśnij!", "lzej": "Lżej.", "trzymaj": "Tak trzymaj.",
+         "mocniej": "Mocniej!", "docisnij": "Dawaj, dociśnij!", "jeszcze_troche": "Jeszcze trochę!",
+         "halo": "Halo, pedałujemy!", "nie_spij": "Nie śpij!", "cisnij": "Ciśnij, ciśnij!", "noga_na_pedal": "Noga na pedał!",
+         "lzej": "Lżej.", "spokojnie": "Spokojniej.", "o_to_chodzi": "O to chodzi!", "dobrze_tak": "Dobrze, tak!",
+         "trzymaj": "Tak trzymaj.", "noga_podaje": "Noga podaje!", "rywal": "Rywal cię goni!",
+         "nie_odpuszczaj": "Nie odpuszczaj!", "pieknie": "Pięknie jedziesz!", "walcz": "Walcz, walcz!",
+         "mocny": "Jesteś mocny!", "dluga_prosta": "Długa prosta, ciśnij!", "ogien": "Teraz ognia!",
+         "przystopuj": "Przystopuj!", "granica": "Tętno na granicy, odpuść.", "zlap_oddech": "Złap oddech.",
+         "zapas_cisnij": "Tętno ma zapas, ciśnij!", "podnosimy": "Tętno ma zapas. Dokładamy.",
+         "obnizamy": "Tętno wysoko. Trochę ujmujemy.", "zapas_tetna": "Jest zapas.", "tetno_ok": "W sam raz.",
+         "tetno_gora": "Na granicy.", "podjazd": "Podjazd, tu zyskujesz!", "ostatni_km": "Ostatni kilometr!",
+         "start_za_nami": "Start za nami, teraz równo.", "rekord": "Rekord kółka!", "szybciej_o": "Szybciej o",
+         "wolniej_o": "Wolniej o", "rowno_z_rekordem": "Równo z rekordem.",
          "zaczynamy": "Zaczynamy!", "tryb_zakrety": "Trener zakrętów.", "tryb_moc": "Trener mocy.",
          "trener_wlaczony": "Trener włączony.", "trener_wylaczony": "Trener wyłączony.",
          "mocny_poczatek": "Za mocny początek.", "rezerwa": "Rezerwa na prostej za zakrętem:",
          "rowne_proste": "Równo na prostych."}
 CLIPS |= {f"n{i}": f"{word.capitalize()}." for i, word in enumerate(NUMBERS)}
+TENS = {2: "dwadzieścia", 3: "trzydzieści", 4: "czterdzieści", 5: "pięćdziesiąt", 6: "sześćdziesiąt", 7: "siedemdziesiąt",
+        8: "osiemdziesiąt", 9: "dziewięćdziesiąt"}
+
+
+def number(n):
+    return NUMBERS[n] if n <= 20 else (TENS[n // 10] + (" " + NUMBERS[n % 10] if n % 10 else ""))
+
+
+def seconds(n):
+    if n == 1:
+        return "jedną sekundę."
+    few = n % 10 in (2, 3, 4) and n not in (12, 13, 14)
+    word = number(n)[:-3] + "dwie" if few and n % 10 == 2 else number(n)
+    return word + (" sekundy." if few else " sekund.")
+
+
+# Tętno 140–195 i różnica do najlepszego kółka. Zakresy muszą zgadzać się z Voice w TrenerMocy.kt.
+CLIPS |= {f"t{n}": f"Tętno sto {number(n - 100)}." for n in range(140, 196)}
+CLIPS |= {f"s{n}": seconds(n) for n in range(1, 41)}
 
 
 def espeak():
