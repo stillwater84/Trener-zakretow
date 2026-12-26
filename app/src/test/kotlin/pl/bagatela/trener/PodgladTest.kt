@@ -172,6 +172,22 @@ class PodgladTest {
         Store.forget()
     }
 
+    /** Wybór na ekranie dodatku przestawia cały dzień, a wczorajszych przejazdów nie rusza. */
+    @Test fun wholeDayCondition() {
+        val now = System.currentTimeMillis()
+        Store.forget()
+        val saved = File(context.filesDir, "przejazdy.csv")
+        val passes = listOf(now - 86_400_000L, now - 3, now - 2, now - 1).map { Pass(5, it, 14.0, 6.0, 5.0, null, condition = Condition.MUD) }
+        saved.writeText(passes.joinToString("\n") { Codec.line(it) })
+        assertEquals(listOf("sucho"), Store.choose(context, Condition.DRY, 0, wholeDay = true))
+        assertEquals(3, Store.history(context).of(5, Condition.DRY).size)
+        assertEquals(1, Store.history(context).of(5, Condition.MUD).size)
+        assertEquals(listOf("cofnieto"), Store.choose(context, Condition.DRY, 5_000, wholeDay = true))
+        assertEquals(4, Store.history(context).of(5, Condition.MUD).size)
+        saved.delete()
+        Store.forget()
+    }
+
     @Test fun planFromIntervals() {
         val ride = JSONObject().put("category", "WORKOUT").put("type", "Ride").put("name", "Grupa Z2 ~2 h · Z5+ ≤3 min")
             .put("description", "BUDŻET: Z5–Z7 ≤ 3:00 · IF ≤ 0,70 · TSS ~100")

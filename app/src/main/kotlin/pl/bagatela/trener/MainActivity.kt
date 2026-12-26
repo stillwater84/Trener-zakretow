@@ -120,7 +120,7 @@ class MainActivity : Activity() {
                         setTextColor(if (c == now) Color.WHITE else Color.BLACK)
                         setBackgroundColor(if (c == now) ConditionTile.color(c) else Color.rgb(225, 225, 225))
                         setOnClickListener {
-                            speaker.say(Store.choose(this@MainActivity, c))
+                            speaker.say(Store.choose(this@MainActivity, c, wholeDay = true))
                             onResume()
                         }
                     },
@@ -131,8 +131,8 @@ class MainActivity : Activity() {
         }
         page.addView(
             ui.text(
-                "Wybór robi z ostatniego kółka wzorzec. Ten sam przycisk w ciągu 10 s cofa. " +
-                    "Na trasie użyj kafelków „Warunki” w profilu jazdy.",
+                "Wybór tutaj zmienia wszystkie dzisiejsze przejazdy. Ten sam przycisk w ciągu 10 s cofa. " +
+                    "Kafelki „Warunki” w profilu jazdy zmieniają tylko ostatnie kółko.",
                 14f, false, Color.DKGRAY,
             ),
         )

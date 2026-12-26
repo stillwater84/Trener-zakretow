@@ -152,9 +152,10 @@ object Store {
     /**
      * Dotknięcie kafelka warunków. Zwraca nagrania do odtworzenia.
      * Ten sam kafelek w ciągu 10 s cofa wybór, inny w tym czasie poprawia pomyłkę.
+     * wholeDay: wybór na ekranie dodatku poprawia wszystkie dzisiejsze przejazdy, nie tylko ostatnie kółko.
      */
     @Synchronized
-    fun choose(context: Context, condition: Condition, now: Long = SystemClock.elapsedRealtime()): List<String> {
+    fun choose(context: Context, condition: Condition, now: Long = SystemClock.elapsedRealtime(), wholeDay: Boolean = false): List<String> {
         val recent = choice?.takeIf { now - it.at < UNDO_MS }
         if (recent != null) {
             undo(context, recent)
@@ -168,13 +169,17 @@ object Store {
         val calibratedBefore = if (conditionChosen(context)) p.getLong("warunki_od", dayStart) else dayStart
         val all = history.all()
         val first = Calibration.firstTime(all, condition)
-        val changes = Calibration.lastLap(all, maxOf(dayStart, calibratedBefore), condition)
+        val changes = if (wholeDay) {
+            all.filter { it.epochMs >= dayStart && it.condition != condition }.map { it to it.copy(condition = condition) }
+        } else {
+            Calibration.lastLap(all, maxOf(dayStart, calibratedBefore), condition)
+        }
         changes.forEach { (old, new) -> history.replace(old, new) }
         saveHistory(context, history)
         p.edit().putString("warunki_dzien", today.toString()).putInt("warunki", condition.code)
             .putLong("warunki_od", System.currentTimeMillis()).apply()
         choice = Choice(condition, now, before, calibratedBefore, changes)
-        return if (first && changes.isNotEmpty()) listOf(condition.clip, "wzorzec") else listOf(condition.clip)
+        return if (!wholeDay && first && changes.isNotEmpty()) listOf(condition.clip, "wzorzec") else listOf(condition.clip)
     }
 
     private fun undo(context: Context, c: Choice) {
