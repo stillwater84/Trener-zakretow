@@ -1,6 +1,7 @@
 package pl.bagatela.trener
 
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -116,6 +117,9 @@ class PodgladTest {
         Store.saveLap(context, LapReport(System.currentTimeMillis(), listOf(Straight(3, false, 78.0, 213.0, 260.0), Straight(4, false, 60.0, 270.0, 260.0))))
         assertEquals(1, Store.laps(context).size)
         save(page(Robolectric.buildActivity(MainActivity::class.java).setup().get()), 480, null, "ekran_moc")
+        Store.savePlan(context, LocalDate.now().toString(), DayPlan("Wyścig Trzech Króli", null, race = true, laps = 4, finish = 600.0))
+        assertEquals(DayPlan("Wyścig Trzech Króli", null, race = true, laps = 4, finish = 600.0), Store.plan(context))
+        save(page(Robolectric.buildActivity(MainActivity::class.java).setup().get()), 480, null, "ekran_wyscig")
         assertEquals(listOf("trener_wylaczony"), Store.setEnabled(context, false))
         assertTrue(Store.setMode(context, Mode.CORNERS).isEmpty())
         Store.setEnabled(context, true)
@@ -147,6 +151,7 @@ class PodgladTest {
 
     /** Kafelek warunków: wybór robi z ostatniego kółka wzorzec, drugie dotknięcie cofa, inny poprawia pomyłkę. */
     @Test fun choosingConditions() {
+        settings().putBoolean(Store.DRY_DAY, true).commit()
         val today = System.currentTimeMillis()
         Store.forget()
         val saved = File(context.filesDir, "przejazdy.csv")
@@ -176,6 +181,7 @@ class PodgladTest {
 
     /** Wybór na ekranie dodatku przestawia cały dzień, a wczorajszych przejazdów nie rusza. */
     @Test fun wholeDayCondition() {
+        settings().putBoolean(Store.DRY_DAY, true).commit()
         val now = System.currentTimeMillis()
         Store.forget()
         val saved = File(context.filesDir, "przejazdy.csv")
@@ -185,6 +191,28 @@ class PodgladTest {
         assertEquals(3, Store.history(context).of(5, Condition.DRY).size)
         assertEquals(1, Store.history(context).of(5, Condition.MUD).size)
         assertEquals(listOf("cofnieto"), Store.choose(context, Condition.DRY, 5_000, wholeDay = true))
+        assertEquals(4, Store.history(context).of(5, Condition.MUD).size)
+        saved.delete()
+        Store.forget()
+    }
+
+    private fun settings() = context.getSharedPreferences("trener", Context.MODE_PRIVATE).edit()
+
+    /** 26.12.2026 zapisał się jako błoto, choć było sucho. Poprawka działa raz i nie rusza innych dni. */
+    @Test fun dryDayIsFixedOnce() {
+        val noon = LocalDate.of(2026, 12, 26).atTime(12, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val saved = File(context.filesDir, "przejazdy.csv")
+        fun write() = saved.writeText(listOf(noon - 86_400_000L, noon, noon + 900_000, noon + 1_800_000).joinToString("\n") { Codec.line(Pass(5, it, 14.0, 6.0, 5.0, null, condition = Condition.MUD)) })
+        settings().remove(Store.DRY_DAY).commit()
+        Store.forget()
+        write()
+        assertEquals(3, Store.history(context).of(5, Condition.DRY).size)
+        assertEquals(1, Store.history(context).of(5, Condition.MUD).size)
+        // Zapisane na stałe, a drugi raz już nic nie zmienia.
+        Store.forget()
+        assertEquals(3, Store.history(context).of(5, Condition.DRY).size)
+        write()
+        Store.forget()
         assertEquals(4, Store.history(context).of(5, Condition.MUD).size)
         saved.delete()
         Store.forget()

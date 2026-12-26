@@ -54,7 +54,10 @@ class TrenerExtension : KarooExtension("trener", BuildConfig.VERSION_NAME) {
                 val started = state is RideState.Recording && !recording && !paused
                 recording = state is RideState.Recording
                 paused = state is RideState.Paused
-                if (started) announce()
+                if (started) {
+                    coach.startRide()
+                    announce()
+                }
                 if (!recording) {
                     tracker.reset()
                     coach.reset()
@@ -181,7 +184,10 @@ class TrenerExtension : KarooExtension("trener", BuildConfig.VERSION_NAME) {
     /** Na początek jazdy: trener działa i z jakimi warunkami porównuje. */
     private fun announce() {
         if (Store.mode(this) == Mode.POWER) {
-            say(listOf("gotowy", Mode.POWER.clip))
+            // W wyścigu od razu słychać, czy trener zna liczbę kółek.
+            val plan = Store.plan(this)
+            val lap = if (plan?.race == true) Voice.lap(1, plan.laps ?: Goal.LAPS) else null
+            say(listOfNotNull("gotowy", Mode.POWER.clip, lap))
             return
         }
         val chosen = Store.conditionChosen(this)

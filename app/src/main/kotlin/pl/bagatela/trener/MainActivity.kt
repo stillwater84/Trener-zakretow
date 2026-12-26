@@ -14,6 +14,7 @@ import android.widget.ScrollView
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 
 /** Główny ekran: mocne minuty, mapa trasy i lista zakrętów. */
 class MainActivity : Activity() {
@@ -68,9 +69,17 @@ class MainActivity : Activity() {
                     "Cel na Bagateli: średnio ${goal.target.toInt()} W z całego kółka. " +
                         "Płasko ${watts(0.0)}, lekko pod górę ${watts(2.0)}, stromo ${watts(4.0)}, lekko w dół ${watts(-1.0)} W. Zjazd: odpoczynek."
                 }
-            } + " Trening uruchomiony na Karoo ma pierwszeństwo."
+            } + (if (goal.race) " " + raceNote(goal) else "") + " Trening uruchomiony na Karoo ma pierwszeństwo."
         }
         page.addView(ui.text(about, 15f, false))
+    }
+
+    /** Wyścig: co trener wie o kółkach i mecie i skąd każe atakować. */
+    private fun raceNote(goal: Goal): String {
+        val meters = goal.finish.toInt()
+        val finish = if (meters == 0) "na linii kółka" else "${abs(meters)} m ${if (meters > 0) "za linią kółka" else "przed linią kółka"}"
+        val attack = Finish.attack(Store.tracks(this).first(), goal.finish, true)
+        return "Wyścig: ${goal.laps} ${if ((goal.laps ?: 0) in 2..4) "kółka" else "kółek"}, meta $finish." + (attack?.let { " Atak za zakrętem ${it.corner}, ${ui.num(it.left / 1000)} km przed metą." } ?: "")
     }
 
     private fun choice(options: List<Pair<String, Boolean>>, active: Int, pick: (Int) -> List<String>) {
@@ -110,12 +119,12 @@ class MainActivity : Activity() {
                     16f, false,
                 ),
             )
-            page.addView(ui.text("Co kilometr usłyszysz, ile zyskujesz albo tracisz.", 14f, false, Color.DKGRAY))
+            page.addView(ui.text("Co kilometr usłyszysz, ile zyskujesz albo tracisz. Kółko liczy się od linii, tak jak segment na Stravie.", 14f, false, Color.DKGRAY))
         }
         val lap = Store.laps(this).lastOrNull() ?: return
         title("Rezerwy na prostych")
         val day = SimpleDateFormat("d.MM, HH:mm", Locale.forLanguageTag("pl")).format(Date(lap.epochMs))
-        page.addView(ui.text("Kółko $day: średnio ${lap.watts.toInt()} W, do odzyskania ok. ${ui.num(lap.loss)} s", 16f, false))
+        page.addView(ui.text("Kółko $day: średnio ${lap.watts.toInt()} W, do odzyskania ok. ${ui.num(lap.loss)} s. Szarpnięcia: ${lap.surges}", 16f, false))
         val worst = lap.straights.filter { it.loss >= 0.5 }.sortedByDescending { it.loss }.take(5)
         if (worst.isNotEmpty()) {
             page.addView(ui.text(worst.joinToString("\n") { "Za zakrętem ${it.corner % Course.STEP}: ${it.watts.toInt()} W zamiast ${it.target.toInt()}, ok. ${ui.num(it.loss)} s" }, 16f, false))
@@ -238,6 +247,9 @@ class MainActivity : Activity() {
         page.addView(ui.text("Ostatnio: $good lepiej · ${stats.size - good - weak} bez zmian · $weak gorzej", 16f, false))
         val colors = stats.associate { (id, s) -> course.number(id) to ui.color(s.verdict) }
         page.addView(MapView(this, Store.asset(this, "${course.file}_mapa.csv")) { colors[it] ?: Paints.GREY })
+        Store.tracks(this).firstOrNull { it.index == course.index }?.lineNote()?.let { (corner, meters) ->
+            page.addView(ui.text("Czarna kreska to linia kółka: $meters m za zakrętem $corner. Zacznij przed nią, a Strava zaliczy segment.", 14f, false, Color.DKGRAY))
+        }
         val reserve = stats.map { (id, s) -> id to s.last.seconds - s.record.seconds }.filter { it.second >= 1 }
             .sortedByDescending { it.second }.take(3)
         if (reserve.isNotEmpty()) {

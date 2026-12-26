@@ -68,6 +68,9 @@ data class Goal(
     /** O ile najwyżej wolno podnieść cel, gdy tętno ma zapas. */
     val raise: Double = 1.0,
     val race: Boolean = false,
+    /** Wyścig: ile kółek i ile metrów za linią kółka (minus: przed nią) jest meta. */
+    val laps: Int? = null,
+    val finish: Double = 0.0,
 ) {
     enum class Kind {
         /** Krok treningu uruchomionego na Karoo. */
@@ -82,6 +85,9 @@ data class Goal(
 
     companion object {
         const val RACE = 0.97
+
+        /** Wyścigi na Bagateli mają cztery kółka. Inna liczba w opisie wyścigu ma pierwszeństwo. */
+        const val LAPS = 4
         const val EASY_IF = 0.76
         const val EASY_TOP = 0.90
 
@@ -102,7 +108,7 @@ data class Goal(
                 else -> 1.0
             }
             return when {
-                plan?.race == true -> Goal(Kind.HARD, target * 0.88, target * 1.20, target, 0.94, 1.0, 1.06, race = true)
+                plan?.race == true -> Goal(Kind.HARD, target * 0.88, target * 1.20, target, 0.94, 1.0, 1.06, true, plan.laps ?: LAPS, plan.finish ?: 0.0)
                 // Plan jest planem: tętno może podnieść cel tylko do górnej granicy zakresu.
                 plan?.hardPercent != null -> Goal(Kind.HARD, target * 0.88, target * 1.20, target, 0.88, 0.96, 1.04)
                 else -> Goal(Kind.HARD, target * 0.88, target * 1.20, target, 0.92, 0.99, 1.04)
@@ -141,6 +147,15 @@ object Hints {
         val middle = (low + (g[5].toDoubleOrNull() ?: low)) / 2
         if (seconds < 300 || low < 80 || middle > 106) null else seconds to middle
     }.maxByOrNull { it.first }?.second
+
+    private val laps = Regex("(\\d{1,2})\\s*(?:x\\s*)?(?:kół|okrąż|rund|pętl)", RegexOption.IGNORE_CASE)
+    private val finish = Regex("met[aęy]\\D{0,12}(\\d{1,4})\\s*m\\s+(za|przed)", RegexOption.IGNORE_CASE)
+
+    /** Liczba kółek z opisu wyścigu, np. „4 kółka”. */
+    fun laps(description: String): Int? = laps.find(description)?.groupValues?.get(1)?.toInt()?.takeIf { it in 2..Voice.LAPS_MAX }
+
+    /** Miejsce mety z opisu wyścigu, np. „meta 600 m za linią”. */
+    fun finish(description: String): Double? = finish.find(description)?.groupValues?.let { it[1].toDouble() * if (it[2].lowercase() == "za") 1 else -1 }
 }
 
 /** Odcinek między zakrętami. toEnd i length w metrach, null poza znaną trasą. */
@@ -173,7 +188,10 @@ class Track(val index: Int, map: String, corners: List<Corner>, profile: String?
     private var anchor = 0.0
     private var direction = 0
 
-    /** Czy właśnie minięto linię startu i mety (początek śladu). */
+    /** Gdzie na śladzie leży linia kółka. Na Bagateli to linia oficjalnego segmentu Stravy, wiersz „l” w pliku mapy. */
+    val line: Double
+
+    /** Czy właśnie minięto linię kółka. */
     var crossedLine = false
         private set
 
@@ -189,6 +207,7 @@ class Track(val index: Int, map: String, corners: List<Corner>, profile: String?
             cum[i + 1] = cum[i] + hypot(xs[j] - xs[i], ys[j] - ys[i])
         }
         length = cum.last()
+        line = map.lines().firstOrNull { it.startsWith("l,") }?.split(",")?.let { project(it[1].toDouble(), it[2].toDouble(), null).first } ?: 0.0
         // Linia startu pomiaru leży 45 m przed zakrętem.
         apexes = corners.map { it.id to (project(it.start.lat, it.start.lng, null).first + BEFORE_M) % length }.sortedBy { it.second }
     }
@@ -239,13 +258,13 @@ class Track(val index: Int, map: String, corners: List<Corner>, profile: String?
                 direction = if (step > 0) 1 else -1
                 anchor = at
             }
-            crossedLine = abs(signed(before, at)) < 60 && abs(before - at) > length / 2
+            crossedLine = abs(signed(before, at)) < 60 && abs(sinceLine(before, true) - sinceLine(at, true)) > length / 2
         }
         last = at
         lastAt = now
         if (direction == 0) return On(null, null, Pacing.UNKNOWN)
         val forward = direction > 0
-        return On(straight(at, forward), grade(at, forward), if (forward) ahead else back, forward, if (forward) at else length - at, toClimb(at, forward))
+        return On(straight(at, forward), grade(at, forward), if (forward) ahead else back, forward, sinceLine(at, forward), toClimb(at, forward), at)
     }
 
     /** Wynik locate: na trasie; place = null w zakręcie. ratio = cel na płaskim do średniej kółka. */
@@ -255,11 +274,33 @@ class Track(val index: Int, map: String, corners: List<Corner>, profile: String?
         val ratio: Double,
         /** null, gdy kierunek nie jest jeszcze znany. */
         val forward: Boolean? = null,
-        /** Metry od linii startu w kierunku jazdy. */
+        /** Metry od linii kółka w kierunku jazdy. */
         val progress: Double = 0.0,
         /** Metry do początku najbliższego podjazdu. */
         val toClimb: Double? = null,
+        /** Metry od początku śladu. */
+        val at: Double = 0.0,
     )
+
+    private fun loop(m: Double) = (m % length + length) % length
+
+    private fun sinceLine(at: Double, forward: Boolean) = loop(if (forward) at - line else line - at)
+
+    /** Metry od mety w kierunku jazdy. finish: ile metrów za linią kółka jest meta. */
+    fun sinceFinish(progress: Double, finish: Double) = loop(progress - finish)
+
+    /** Miejsce na śladzie, z którego do mety zostaje left metrów. */
+    fun before(finish: Double, left: Double, forward: Boolean) = loop(line + (finish - left) * if (forward) 1 else -1)
+
+    /** Średni mnożnik celu na najbliższych metrach: ile mocy warte jest to, co przed Tobą. */
+    fun effort(at: Double, forward: Boolean, meters: Double): Double {
+        if (heights.isEmpty()) return 1.0
+        val n = maxOf(1, (meters / 10).toInt())
+        return (0 until n).sumOf { Pacing.factor(grade(loop(at + (it * 10.0) * if (forward) 1 else -1), forward)!!) } / n
+    }
+
+    /** Opis linii na ekran: ile metrów za którym zakrętem leży. */
+    fun lineNote(): Pair<Int, Int> = straight(line, true)?.let { p -> p.corner to loop(line - apexes.first { it.first == p.corner }.second).toInt() } ?: (0 to 0)
 
     /** Początki podjazdów: co najmniej 100 m ponad 3%. Metry śladu, osobno dla obu kierunków. */
     private fun climbs(forward: Boolean): List<Double> {
@@ -322,7 +363,6 @@ class Track(val index: Int, map: String, corners: List<Corner>, profile: String?
         // Droga od miejsca, w którym jestem, do szczytu zakrętu w kierunku jazdy (minus = już za mną).
         fun ahead(m: Double) = if (forward) signed(at, m) else signed(m, at)
         if (apexes.any { (c, m) -> -ahead(m) in from(c)..to(c) }) return null
-        fun loop(d: Double) = (d % length + length) % length
         val next = apexes.minBy { loop(ahead(it.second)) }
         val previous = apexes.minBy { loop(-ahead(it.second)) }
         val toEnd = loop(ahead(next.second)) + from(next.first)
@@ -371,7 +411,7 @@ data class Straight(val corner: Int, val forward: Boolean, val seconds: Double, 
 }
 
 /** Podsumowanie kółka na znanej trasie z trybu mocy. */
-data class LapReport(val epochMs: Long, val straights: List<Straight>) {
+data class LapReport(val epochMs: Long, val straights: List<Straight>, val surges: Int = 0) {
     val watts: Double get() = straights.sumOf { it.watts * it.seconds } / straights.sumOf { it.seconds }
     val loss: Double get() = straights.sumOf { it.loss }
     val worst: Straight? get() = straights.maxByOrNull { it.loss }?.takeIf { it.loss >= 1.0 }
@@ -387,11 +427,12 @@ data class LapReport(val epochMs: Long, val straights: List<Straight>) {
         return part(a) > 1.05 && part(b) < 0.88 * part(a)
     }
 
-    /** Nagrania po kółku: jedna rzecz do poprawy. */
+    /** Nagrania po kółku: jedna rzecz do poprawy. Szarpanie jest ważniejsze niż rezerwa na jednej prostej. */
     fun clips(): List<String> {
         val w = worst
         return listOf("kolko") + when {
             burned -> listOf("mocny_poczatek")
+            surges >= MANY_SURGES -> listOf("szarpniecia", "n${minOf(surges, LapSummary.MAX_NUMBER)}")
             w != null && w.corner % Course.STEP <= LapSummary.MAX_NUMBER -> listOf("rezerwa", "n${w.corner % Course.STEP}")
             else -> listOf("rowne_proste")
         }
@@ -399,12 +440,15 @@ data class LapReport(val epochMs: Long, val straights: List<Straight>) {
 
     fun text(): String = "$epochMs;" + straights.joinToString("|") {
         listOf(it.corner, if (it.forward) 1 else 0, it.seconds.toInt(), it.watts.toInt(), it.target.toInt()).joinToString(",")
-    }
+    } + ";$surges"
 
     companion object {
+        const val MANY_SURGES = 4
+
         fun parse(line: String): LapReport? = runCatching {
-            val (at, rows) = line.trim().split(";")
-            LapReport(at.toLong(), rows.split("|").map { r -> r.split(",").let { Straight(it[0].toInt(), it[1] == "1", it[2].toDouble(), it[3].toDouble(), it[4].toDouble()) } })
+            val parts = line.trim().split(";")
+            val (at, rows) = parts
+            LapReport(at.toLong(), rows.split("|").map { r -> r.split(",").let { Straight(it[0].toInt(), it[1] == "1", it[2].toDouble(), it[3].toDouble(), it[4].toDouble()) } }, parts.getOrNull(2)?.toInt() ?: 0)
         }.getOrNull()
     }
 }
