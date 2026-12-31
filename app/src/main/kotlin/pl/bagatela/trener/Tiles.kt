@@ -298,7 +298,7 @@ class KomTile(extension: String) : Tile(extension, "kom") {
         fun face(v: KomView?): Face = when (v?.phase) {
             null, KomPhase.NONE -> Face("–", "brak KOM-u przed Tobą", Paints.IDLE, tag = "KOM")
             KomPhase.FAR -> Face(distance(v.meters), v.name, Paints.IDLE, tag = "KOM")
-            KomPhase.REST -> Face(distance(v.meters), "odpoczywaj · ${v.name}", Paints.GREEN, tag = "KOM")
+            KomPhase.REST -> Face(distance(v.meters), "odpoczywaj", Paints.GREEN, tag = "KOM")
             KomPhase.GO -> Face(distance(v.meters), "rozpędzaj!", Paints.RED, tag = "KOM")
             KomPhase.ON -> {
                 val gap = v.meters.roundToInt()
