@@ -84,7 +84,11 @@ data class Goal(
     }
 
     companion object {
-        const val RACE = 0.97
+        /** 15.11.2026 cztery kółka wyszły po ok. 249 W przy tętnie 170, a 31.12 jedno 250 W przy 172. To daje 251 W. */
+        const val RACE = 0.95
+
+        /** Od tylu procent progu (NP) mocne kółko z planu to próba wyścigu i ma wyścigowe granice tętna. */
+        const val RACE_TEMPO = 93.0
 
         /** Wyścigi na Bagateli mają cztery kółka. Inna liczba w opisie wyścigu ma pierwszeństwo. */
         const val LAPS = 4
@@ -108,7 +112,9 @@ data class Goal(
                 else -> 1.0
             }
             return when {
-                plan?.race == true -> Goal(Kind.HARD, target * 0.88, target * 1.20, target, 0.94, 1.0, 1.06, true, plan.laps ?: LAPS, plan.finish ?: 0.0)
+                plan?.race == true -> Goal(Kind.HARD, target * 0.88, target * 1.20, target, 0.94, 1.0, 1.04, true, plan.laps ?: LAPS, plan.finish ?: 0.0)
+                // Próba wyścigu: granice tętna jak w wyścigu, ale cel prawie nie rośnie.
+                plan?.hardPercent != null && plan.hardPercent >= RACE_TEMPO -> Goal(Kind.HARD, target * 0.88, target * 1.20, target, 0.94, 1.0, 1.02)
                 // Plan jest planem: tętno może podnieść cel tylko do górnej granicy zakresu.
                 plan?.hardPercent != null -> Goal(Kind.HARD, target * 0.88, target * 1.20, target, 0.88, 0.96, 1.04)
                 else -> Goal(Kind.HARD, target * 0.88, target * 1.20, target, 0.92, 0.99, 1.04)

@@ -123,7 +123,10 @@ object Store {
     /** Najlepsze kółka dla ducha: zapisane na Karoo, a dopóki ich nie ma, te z dodatku. */
     fun bests(context: Context): Map<Int, DoubleArray> {
         val file = File(context.filesDir, GHOST)
-        return Ghost.parse(asset(context, "duch.csv")) + if (file.exists()) Ghost.parse(file.readText()) else emptyMap()
+        val ready = Ghost.parse(asset(context, "duch.csv"))
+        val mine = if (file.exists()) Ghost.parse(file.readText()) else emptyMap()
+        // Z dwóch rekordów liczy się szybszy: ten z dodatku bywa nowszy niż zapisany na Karoo.
+        return (ready.keys + mine.keys).associateWith { k -> listOfNotNull(ready[k], mine[k]).minBy { it.last() } }
     }
 
     fun saveBest(context: Context, best: Pair<Int, DoubleArray>) {
