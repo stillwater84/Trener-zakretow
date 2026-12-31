@@ -452,6 +452,8 @@ class PowerCoach(private val tracks: List<Track>) {
         val since = track.sinceFinish(on.progress, goal.finish)
         val full = counter.move(since)
         val over = line(track, on, forward, ghost, full, speed, now, epochMs)
+        // Kto w próbie odpuścił, ten nie usłyszy ataku. Następna mocna jazda zaczyna próbę od nowa.
+        if (goal.trial && !armed) return null
         if (goal.race) return race(track, on, forward, track.length - since, full, over, now)
         if (over != null) return if (goal.kind == Goal.Kind.EASY) null else over + listOfNotNull(if (counter.done == 0) "linia" else Voice.lap(counter.done + 1))
         if (!armed || goal.low == null) return null
@@ -673,9 +675,11 @@ class PowerCoach(private val tracks: List<Track>) {
             return false
         }
         val covered = if (power.isEmpty()) 0.0 else now - power.first()[0]
-        if (!armed && covered >= 18 && mean(20.0, now) >= 0.85 * goal.target) {
+        // W próbie jeden podjazd na rozgrzewce to jeszcze nie start: liczy się minuta mocnej jazdy.
+        val window = if (goal.trial) 60.0 else 20.0
+        if (!armed && covered >= window - 2 && mean(window, now) >= 0.85 * goal.target) {
             armed = true
-            armedAt = now
+            armedAt = now - (window - 20)
             statusAt = now
             bias = 1.0
             if (goal.trial) restart()
