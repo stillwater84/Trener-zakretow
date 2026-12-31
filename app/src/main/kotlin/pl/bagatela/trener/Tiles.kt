@@ -22,6 +22,9 @@ import io.hammerhead.karooext.models.ViewConfig
 import java.util.Locale
 import kotlin.math.abs
 
+/** Połówka kafelka z jedną wielką liczbą. */
+data class Half(val label: String, val number: String, val background: Int, val ink: Int = Color.WHITE)
+
 /** To, co widać na kafelku w danej chwili. */
 data class Face(
     val main: String,
@@ -31,6 +34,8 @@ data class Face(
     val blink: Boolean = false,
     /** Mały napis w lewym górnym rogu, np. warunki dnia. */
     val tag: String = "",
+    /** Kafelek podzielony na pół zamiast napisu: lewa i prawa strona z własnym kolorem. */
+    val halves: Pair<Half, Half>? = null,
 )
 
 object Paints {
@@ -91,6 +96,7 @@ abstract class Tile(extension: String, typeId: String) : DataTypeImpl(extension,
         const val BLINK_MS = 4000L
 
         fun render(context: Context, face: Face, width: Int, height: Int): RemoteViews {
+            face.halves?.let { return split(context, it, width, height) }
             val views = RemoteViews(context.packageName, if (face.blink) R.layout.kafelek_miga else R.layout.kafelek)
             views.setInt(R.id.tlo, "setBackgroundColor", face.background)
             val scale = if (face.tag.isEmpty()) 1f else 0.9f
@@ -99,6 +105,18 @@ abstract class Tile(extension: String, typeId: String) : DataTypeImpl(extension,
             // Na niskim kafelku długi znak wchodziłby na polecenie.
             val tag = if (height < 130 && face.tag.length > 7) "" else face.tag
             line(views, R.id.znak, tag, face.ink, maxOf(height * 0.13f, 17f), width * 0.5f, Typeface.DEFAULT_BOLD)
+            return views
+        }
+
+        private fun split(context: Context, halves: Pair<Half, Half>, width: Int, height: Int): RemoteViews {
+            val views = RemoteViews(context.packageName, R.layout.kafelek_dwa)
+            fun fill(half: Half, back: Int, label: Int, number: Int) {
+                views.setInt(back, "setBackgroundColor", half.background)
+                line(views, label, half.label, half.ink, maxOf(height * 0.13f, 15f), width * 0.44f, Typeface.DEFAULT_BOLD)
+                line(views, number, half.number, half.ink, height * 0.66f, width * 0.45f, Typeface.DEFAULT_BOLD)
+            }
+            fill(halves.first, R.id.lewa, R.id.lewa_opis, R.id.lewa_liczba)
+            fill(halves.second, R.id.prawa, R.id.prawa_opis, R.id.prawa_liczba)
             return views
         }
 
@@ -138,19 +156,20 @@ class CornerTile(extension: String) : Tile(extension, "zakret") {
     companion object {
         private const val KEEP_MS = 60_000L
 
-        /** Tryb mocy: polecenie, a pod nim moc teraz, cel i tętno. */
+        /** Tryb mocy: po lewej moc docelowa, po prawej tętno. Polecenia mówi głos, a kolor pokazuje, czy jest dobrze. */
         fun powerFace(v: PowerView?): Face {
             if (v == null) return Face("–", "trener mocy", Paints.IDLE, tag = "MOC")
-            val goal = if (v.goal.low == null) "do ${v.goal.high.toInt()}" else "cel ${v.target}"
-            val sub = "${v.watts} W · $goal" + (v.heart?.let { " · ♥ $it" } ?: "")
-            val tag = if (v.pulse == Pulse.NONE) "MOC" else "TĘTNO ${v.pulse.label}"
-            return when (v.advice) {
-                Advice.PUSH -> Face(v.advice.label, sub, Paints.AMBER, Color.BLACK, tag = tag)
-                Advice.EASE -> Face(v.advice.label, sub, Paints.RED, tag = tag)
-                Advice.STOP -> Face(v.advice.label, sub, Paints.RED, blink = true, tag = tag)
-                Advice.HOLD -> Face(v.advice.label, sub, Paints.GREEN, tag = tag)
-                else -> Face(v.advice.label, sub, Paints.IDLE, tag = tag)
-            }
+            val power = half(if (v.goal.low == null) "MOC DO" else "CEL W", "${v.target}", v.powerLight)
+            val heart = half("TĘTNO", v.heart?.toString() ?: "–", v.heartLight)
+            return Face("", "", Paints.IDLE, halves = power to heart)
+        }
+
+        private fun half(label: String, number: String, light: Light) = when (light) {
+            Light.OFF -> Half(label, number, Paints.IDLE)
+            Light.LOW -> Half(label, number, Paints.GREY)
+            Light.GOOD -> Half(label, number, Paints.GREEN)
+            Light.HIGH -> Half(label, number, Paints.AMBER, Color.BLACK)
+            Light.TOO_HIGH -> Half(label, number, Paints.RED)
         }
 
         /** Warunki, z którymi porównuje trener. Znak zapytania: nikt dziś nie wybrał. */

@@ -176,6 +176,22 @@ class MocTest {
         assertTrue("po_zrywie" in yank(180.0))
     }
 
+    /** Kolory kafelka: szary, zielony, żółty, czerwony, osobno dla mocy i tętna. */
+    @Test fun tileLights() {
+        fun view(watts: Int, bpm: Int?, goal: Goal = racing, target: Int = 270) = PowerView(Advice.HOLD, watts, goal, bpm, target)
+        assertEquals(listOf(Light.LOW, Light.GOOD, Light.GOOD, Light.HIGH, Light.TOO_HIGH), listOf(200, 250, 290, 310, 340).map { view(it, 170).powerLight })
+        assertEquals(listOf(Light.LOW, Light.GOOD, Light.GOOD, Light.HIGH, Light.TOO_HIGH), listOf(155, 170, 177, 180, 184).map { view(270, it).heartLight })
+        assertEquals(listOf(Light.GOOD, Light.HIGH, Light.TOO_HIGH), listOf(165, 173, 178).map { view(270, it, planned).heartLight })
+        assertEquals(Light.OFF, view(270, null).heartLight)
+        assertEquals(Light.OFF, view(90, 170).copy(advice = Advice.CORNER).powerLight)
+        assertEquals(Light.TOO_HIGH, view(270, 176).copy(pulse = Pulse.STOP).heartLight)
+        // Na finiszu 182 to jeszcze nie alarm.
+        assertEquals(Light.HIGH, view(270, 184).copy(finishing = true).heartLight)
+        val easy = Goal.pick(null, DayPlan("Grupa", 300, ifMax = 0.72), Rider.DEFAULT)
+        assertEquals(Light.GOOD, view(120, 125, easy, 256).powerLight)
+        assertEquals(Light.GOOD, view(120, 125, easy, 256).heartLight)
+    }
+
     @Test fun lapLineIsStravaSegment() {
         assertEquals(5939.5, track.line, 3.0)
         assertEquals(22, track.lineNote().first)

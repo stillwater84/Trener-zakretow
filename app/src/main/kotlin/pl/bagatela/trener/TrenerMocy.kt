@@ -69,6 +69,9 @@ enum class Pulse(val label: String, val clip: String?) {
     STOP("STOP", "przystopuj"),
 }
 
+/** Kolor połówki kafelka: szary za mało, zielony dobrze, żółty trochę za mocno, czerwony dużo za mocno. */
+enum class Light { OFF, LOW, GOOD, HIGH, TOO_HIGH }
+
 /** To, co trener mocy pokazuje na kafelku. */
 data class PowerView(
     val advice: Advice,
@@ -77,7 +80,43 @@ data class PowerView(
     val heart: Int?,
     val target: Int = goal.target.toInt(),
     val pulse: Pulse = Pulse.NONE,
-)
+    val lthr: Double = Rider.DEFAULT.lthr,
+    /** Atak i finisz wyścigu: tętno ma prawo być wyższe. */
+    val finishing: Boolean = false,
+) {
+    /** Moc z 3 s względem celu w tym miejscu. W zakręcie i przed startem trenera nie ma czego oceniać. */
+    val powerLight: Light get() = when {
+        advice == Advice.WAIT || advice == Advice.CORNER -> Light.OFF
+        // Spokojny dzień: liczba to pułap, więc mniej znaczy dobrze.
+        goal.low == null -> if (watts <= target) Light.GOOD else if (watts <= 1.1 * target) Light.HIGH else Light.TOO_HIGH
+        watts < 0.88 * target -> Light.LOW
+        watts <= 1.10 * target -> Light.GOOD
+        watts <= 1.20 * target -> Light.HIGH
+        else -> Light.TOO_HIGH
+    }
+
+    /** Tętno względem granic, których pilnuje trener. */
+    val heartLight: Light get() {
+        val bpm = heart ?: return Light.OFF
+        val above = goal.kind == Goal.Kind.WORKOUT && goal.low != null && goal.heartTop > 1.0
+        val low = if (goal.low == null) 0.0 else goal.heartLow * lthr
+        val top = when {
+            finishing -> lthr + 3
+            goal.low == null -> 0.88 * lthr
+            above -> lthr + 5
+            else -> goal.heartTop * lthr
+        }
+        val red = when {
+            finishing -> lthr + PowerCoach.MAXED
+            goal.low == null -> 0.96 * lthr
+            above -> lthr + 11
+            // W wyścigu i w jego próbie do 182 jest żółto, w zwykłym treningu próg to już za dużo.
+            goal.heartTop > 0.97 -> lthr + 6
+            else -> lthr
+        }
+        return if (pulse == Pulse.STOP || bpm >= red) Light.TOO_HIGH else if (bpm > top) Light.HIGH else if (bpm < low) Light.LOW else Light.GOOD
+    }
+}
 
 /**
  * Trener mocy. Co sekundę patrzy na średnią moc z 3 s i porównuje ją z celem dla tego miejsca.
@@ -231,7 +270,7 @@ class PowerCoach(private val tracks: List<Track>) {
 
     fun view(now: Double) = PowerView(
         if (now - lastTick > 5) Advice.WAIT else advice,
-        recent.toInt(), goal, heartNow(now)?.toInt(), aim.toInt(), pulse,
+        recent.toInt(), goal, heartNow(now)?.toInt(), aim.toInt(), pulse, rider.lthr, finale != Finale.NONE && finale != Finale.OVER,
     )
 
     private fun heartNow(now: Double): Double? = hearts.lastOrNull()?.takeIf { now - it[0] < 5 }?.get(1)

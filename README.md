@@ -12,6 +12,8 @@ Dodatek do Hammerhead Karoo 3. Po każdym znanym zakręcie mówi w słuchawkach 
 
 **Dwa tryby i włącznik:** kafelek „Trener: tryb” przełącza zakręty i moc, a „Trener: włącznik” ucisza wszystko. To samo jest na ekranie dodatku.
 
+**Kafelek w trybie mocy:** lewa połowa to moc docelowa w tym miejscu, prawa to tętno. Szary: za mało, zielony: dobrze, żółty: trochę za dużo, czerwony: dużo za dużo, ciemny: zakręt albo trener czeka. Moc: 88–110% celu zielona, do 120% żółta. Tętno w wyścigu: 166–177 zielone, do 182 żółte.
+
 **Trener mocy:** co sekundę porównuje średnią moc z 3 s z celem dla miejsca, w którym jesteś.
 
 - **Reakcja:** poniżej 70% celu odzywa się po 2 s (przy zerze po 1 s), przy lekkim spadku po 4 s. „Lżej” liczy z 8 s.

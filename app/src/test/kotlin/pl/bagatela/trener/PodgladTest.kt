@@ -53,7 +53,7 @@ class PodgladTest {
     private fun page(activity: Activity) =
         ((activity.findViewById<ViewGroup>(android.R.id.content)).getChildAt(0) as ScrollView).getChildAt(0)
 
-    private fun view(a: Advice, w: Int) = PowerView(a, w, Goal.pick(null, null, Rider.DEFAULT), 171)
+    private fun view(a: Advice, w: Int) = PowerView(a, w, Goal.pick(null, DayPlan("Wyścig", null, race = true), Rider.DEFAULT), 171)
 
     @Test fun tiles() {
         val faces = listOf(
@@ -65,7 +65,7 @@ class PodgladTest {
             "slabo_sucho" to CornerTile.face(CornerEvent("Trzech Króli 9", Verdict.WEAK, 2.4, 0), 0).copy(tag = CornerTile.tag(Condition.DRY, false)),
             "czeka_bloto" to CornerTile.face(null, 0).copy(tag = CornerTile.tag(Condition.MUD, true)),
             "moc_mocniej" to CornerTile.powerFace(view(Advice.PUSH, 214)),
-            "moc_lzej" to CornerTile.powerFace(view(Advice.EASE, 352)),
+            "moc_lzej" to CornerTile.powerFace(view(Advice.EASE, 295).copy(heart = 180)),
             "moc_trzymaj" to CornerTile.powerFace(view(Advice.HOLD, 266)),
             "moc_stop" to CornerTile.powerFace(view(Advice.STOP, 300).copy(heart = 185, pulse = Pulse.STOP)),
             "moc_zapas" to CornerTile.powerFace(view(Advice.PUSH, 214).copy(heart = 151, pulse = Pulse.RESERVE)),
