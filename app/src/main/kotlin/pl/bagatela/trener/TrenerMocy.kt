@@ -645,14 +645,16 @@ class PowerCoach(private val tracks: List<Track>) {
         val finishing = finale != Finale.NONE
         val stop = lthr + if (finishing) 20 else if (aboveThreshold) 11 else 6
         overSince = if (bpm >= stop) overSince ?: now else null
-        warmSince = if (bpm >= lthr - 2) warmSince ?: now else null
         // Równa jazda w wyścigu może trwać do trzech uderzeń ponad próg. W treningu minuta na progu to już za długo.
         val free = goal.heartTop > 0.97
+        // Tempo wyścigu trzyma tętno do 178 także po zrywach, więc „po zrywie” zaczyna się dopiero wyżej.
+        val warm = lthr + if (free) 2 else -2
+        warmSince = if (bpm >= warm) warmSince ?: now else null
         longSince = if (bpm >= lthr + if (free) 4 else 0) longSince ?: now else null
         val surged = now - surgedAt < AFTER_SURGE_S && !(goal.race && now - armedAt < 300)
         if (!redline && overSince.let { it != null && now - it >= 4 }) red(now, lthr - 1, false)
         if (!redline && !finishing && !aboveThreshold) {
-            if (surged && warmSince.let { it != null && now - it >= 5 }) red(now, lthr - 3, true)
+            if (surged && warmSince.let { it != null && now - it >= 5 }) red(now, warm - 1, true)
             else if (longSince.let { it != null && now - it >= if (free) 20 else 60 }) red(now, lthr - if (free) 1 else 4, false)
         }
         if (redline && (bpm < release || afterSurge && !surged && bpm < stop - 2)) {
