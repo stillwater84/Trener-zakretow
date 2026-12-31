@@ -7,13 +7,18 @@ import android.util.Log
 import io.hammerhead.karooext.KarooSystemService
 import io.hammerhead.karooext.extension.KarooExtension
 import io.hammerhead.karooext.models.DataType
+import io.hammerhead.karooext.models.HttpResponseState
+import io.hammerhead.karooext.models.OnHttpResponse
 import io.hammerhead.karooext.models.OnLocationChanged
+import io.hammerhead.karooext.models.OnNavigationState
 import io.hammerhead.karooext.models.OnStreamState
+import io.hammerhead.karooext.models.PlayBeepPattern
 import io.hammerhead.karooext.models.RideState
 import io.hammerhead.karooext.models.StreamState
 import io.hammerhead.karooext.models.SystemNotification
 import io.hammerhead.karooext.models.UserProfile
 import java.time.LocalDate
+import kotlin.math.ceil
 
 /** Usługa uruchamiana przez Karoo. Słucha jazdy, ocenia zakręty i liczy mocne minuty. */
 class TrenerExtension : KarooExtension("trener", BuildConfig.VERSION_NAME) {
@@ -24,6 +29,9 @@ class TrenerExtension : KarooExtension("trener", BuildConfig.VERSION_NAME) {
     private lateinit var speaker: Speaker
     private lateinit var tracker: CornerTracker
     private lateinit var coach: PowerCoach
+    private lateinit var kom: KomCoach
+    private var navigation: Pair<String, Boolean>? = null
+    private var komsAt = -1e9
     private var speed = 0.0
     private var step: Step? = null
     private var lastMode = Mode.CORNERS
@@ -34,7 +42,7 @@ class TrenerExtension : KarooExtension("trener", BuildConfig.VERSION_NAME) {
     private var routesAt = -1e9
     private lateinit var routes: Trasy
 
-    override val types by lazy { listOf(CornerTile(extension), MinutesTile(extension), SwitchTile(extension), ModeTile(extension)) + Condition.entries.map { ConditionTile(extension, it) } }
+    override val types by lazy { listOf(CornerTile(extension), MinutesTile(extension), SwitchTile(extension), ModeTile(extension), KomTile(extension)) + Condition.entries.map { ConditionTile(extension, it) } }
 
     override fun onCreate() {
         super.onCreate()
@@ -49,6 +57,8 @@ class TrenerExtension : KarooExtension("trener", BuildConfig.VERSION_NAME) {
         coach = PowerCoach(Store.tracks(this)).also { it.bests = Store.bests(this) }
         next = Store.nextRace(this)
         Store.power = { coach.view(seconds()) }
+        kom = KomCoach(Store.koms(this))
+        Store.kom = { kom.view }
         summaries = courses.associate { it.index to LapSummary(it.corners.size) }
 
         consumers += karoo.addConsumer { state: RideState ->
@@ -58,15 +68,18 @@ class TrenerExtension : KarooExtension("trener", BuildConfig.VERSION_NAME) {
                 paused = state is RideState.Paused
                 if (started) {
                     coach.startRide()
+                    kom.startRide()
                     announce()
                 }
                 if (!recording) {
                     tracker.reset()
                     coach.reset()
+                    kom.reset()
                     Store.saveHard(this, seconds())
                 }
                 refreshPlan()
                 refreshRoutes()
+                refreshKoms()
             }
         }
         consumers += karoo.addConsumer(OnStreamState.StartStreaming(DataType.Type.SPEED)) { event: OnStreamState ->
@@ -111,6 +124,14 @@ class TrenerExtension : KarooExtension("trener", BuildConfig.VERSION_NAME) {
             if (zone5 > 50) Store.saveThreshold(this, zone5, false)
             if (user.ftp > 50) Store.saveKarooFtp(this, user.ftp.toDouble())
         }
+        consumers += karoo.addConsumer { event: OnNavigationState ->
+            val on = event.state as? OnNavigationState.NavigationState.NavigatingRoute
+            worker.post {
+                navigation = on?.let { it.routePolyline to it.reversed }
+                kom.navigate(on?.routePolyline, on?.reversed == true)
+                if (on != null) Log.i("Trener", "KOM-y na trasie: ${kom.plan()}")
+            }
+        }
         consumers += karoo.addConsumer { here: OnLocationChanged ->
             val now = seconds()
             worker.post { if (recording) onLocation(here, now) }
@@ -118,7 +139,7 @@ class TrenerExtension : KarooExtension("trener", BuildConfig.VERSION_NAME) {
         karoo.connect { connected ->
             Store.connected = connected
             Log.i("Trener", "Polaczenie z Karoo: $connected")
-            if (connected) worker.post { refreshPlan(); refreshRoutes() }
+            if (connected) worker.post { refreshPlan(); refreshRoutes(); refreshKoms() }
         }
     }
 
@@ -143,19 +164,77 @@ class TrenerExtension : KarooExtension("trener", BuildConfig.VERSION_NAME) {
         }
     }
 
+    /** Lista KOM-ów z GitHuba: nowe segmenty nie wymagają nowej wersji dodatku. */
+    private fun refreshKoms() {
+        val now = seconds()
+        if (recording || paused || now - komsAt < 600) return
+        komsAt = now
+        karoo.addConsumer(
+            OnHttpResponse.MakeHttpRequest(method = "GET", url = KOMS_URL),
+            onError = { message -> Log.w("Trener", "KOM-y: $message") },
+            onComplete = {},
+        ) { event: OnHttpResponse ->
+            val state = event.state
+            if (state is HttpResponseState.Complete && state.statusCode == 200) worker.post {
+                val text = state.body?.let { Intervals.text(it) }.orEmpty()
+                // W trakcie jazdy lista się nie zmienia, żeby nie przerwać pomiaru.
+                if (!recording && !paused && Store.saveKoms(this, text)) {
+                    kom = KomCoach(Store.koms(this)).also { it.navigate(navigation?.first, navigation?.second == true) }
+                }
+            }
+        }
+    }
+
+    /** Dźwięk z Karoo słychać bez słuchawek, głos idzie do słuchawek. */
+    private fun onKom(here: OnLocationChanged, now: Double) {
+        kom.roam = Store.mode(this) == Mode.KOM
+        for (cue in kom.onLocation(here.lat, here.lng, speed, now)) {
+            val view = kom.view
+            Log.i("Trener", "KOM: $cue ${view.name} ${view.meters.toInt()} m ${view.seconds} s")
+            if (!Store.enabled(this)) continue
+            karoo.dispatch(PlayBeepPattern(beeps(cue)))
+            speaker.say(
+                when (cue) {
+                    KomCue.REST -> listOf("kom_odpoczywaj")
+                    KomCue.GO -> listOf("kom_rozpedzaj")
+                    KomCue.START -> listOf("kom_start")
+                    KomCue.WON -> listOf("kom_zdobyty")
+                    KomCue.LOST -> listOf("kom_zabraklo", "s${ceil(view.seconds).toInt().coerceIn(1, 40)}")
+                },
+                fresh = true,
+            )
+        }
+    }
+
+    private fun beeps(cue: KomCue): List<PlayBeepPattern.Tone> {
+        fun tones(vararg t: Pair<Int?, Int>) = t.map { PlayBeepPattern.Tone(it.first, it.second) }
+        return when (cue) {
+            KomCue.REST -> tones(1200 to 400, null to 150, 900 to 600)
+            KomCue.GO -> tones(2000 to 150, null to 80, 2000 to 150, null to 80, 2000 to 150, null to 80, 2600 to 500)
+            KomCue.START -> tones(2600 to 700)
+            KomCue.WON -> tones(1500 to 150, 1900 to 150, 2300 to 150, 2800 to 600)
+            KomCue.LOST -> tones(1200 to 250, 800 to 500)
+        }
+    }
+
     /** Wyłączony trener milczy. Potwierdzenia dotknięć idą osobno, przez Store.say. */
     private fun say(clips: List<String>) {
-        if (Store.enabled(this)) speaker.say(clips)
+        if (Store.enabled(this) && !kom.busy) speaker.say(clips)
     }
 
     private fun onLocation(here: OnLocationChanged, now: Double) {
+        onKom(here, now)
         val mode = Store.mode(this)
         if (mode != lastMode) {
             lastMode = mode
             tracker.reset()
             coach.reset()
         }
-        if (mode == Mode.POWER) onPowerMode(here, now) else onCornerMode(here, now)
+        when (mode) {
+            Mode.POWER -> onPowerMode(here, now)
+            Mode.CORNERS -> onCornerMode(here, now)
+            Mode.KOM -> Unit
+        }
     }
 
     /** Zakręty z tego trybu nie trafiają do historii, bo odpuszcza się w nich celowo. */
@@ -169,7 +248,9 @@ class TrenerExtension : KarooExtension("trener", BuildConfig.VERSION_NAME) {
         coach.newBest = null
         if (clips.isNotEmpty()) {
             Log.i("Trener", "Moc: $clips ${coach.recent.toInt()} W, cel ${coach.aim.toInt()}, ${coach.pulse}")
-            if (Store.enabled(this)) speaker.say(clips, fresh = true)
+            // Przed KOM-em się odpoczywa, więc trener mocy popędza wtedy tylko na swojej trasie.
+            val quiet = kom.busy || kom.resting && coach.near(now) == null
+            if (Store.enabled(this) && !quiet) speaker.say(clips, fresh = true)
         }
     }
 
@@ -192,6 +273,7 @@ class TrenerExtension : KarooExtension("trener", BuildConfig.VERSION_NAME) {
             say(listOfNotNull("gotowy", Mode.POWER.clip, lap))
             return
         }
+        if (Store.mode(this) == Mode.KOM) return say(listOf("gotowy", Mode.KOM.clip))
         val chosen = Store.conditionChosen(this)
         say(listOf("gotowy", Store.condition(this).clip) + if (chosen) emptyList() else listOf("nie_wybrano"))
     }
@@ -205,10 +287,15 @@ class TrenerExtension : KarooExtension("trener", BuildConfig.VERSION_NAME) {
         Store.connected = false
         Store.say = null
         Store.power = null
+        Store.kom = null
         Trasy.now = null
         speaker.release()
         thread.quitSafely()
         super.onDestroy()
+    }
+
+    private companion object {
+        const val KOMS_URL = "https://raw.githubusercontent.com/stillwater84/Trener-zakretow/main/komy/komy.csv"
     }
 
     private fun seconds() = SystemClock.elapsedRealtime() / 1000.0

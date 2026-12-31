@@ -10,7 +10,11 @@ import kotlin.math.pow
 enum class Mode(val code: Int, val label: String, val clip: String) {
     CORNERS(0, "Zakręty", "tryb_zakrety"),
     POWER(1, "Moc", "tryb_moc"),
+    KOM(2, "KOM", "tryb_kom"),
     ;
+
+    /** Kolejny tryb po dotknięciu kafelka. */
+    fun next() = entries[(ordinal + 1) % entries.size]
 
     companion object {
         fun of(code: Int?) = entries.firstOrNull { it.code == code } ?: CORNERS

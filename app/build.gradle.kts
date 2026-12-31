@@ -40,6 +40,9 @@ android {
 
     buildFeatures { buildConfig = true }
 
+    // Lista KOM-ów leży osobno, bo Karoo pobiera ją też prosto z repozytorium.
+    sourceSets["main"].assets.srcDir("../komy")
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

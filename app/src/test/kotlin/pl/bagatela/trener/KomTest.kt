@@ -1,0 +1,101 @@
+package pl.bagatela.trener
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+/** Tryb KOM na prawdziwej liście segmentów: dojazd 6 km prostą, segment ze stałą prędkością i odjazd. */
+class KomTest {
+    private val text = File("../komy/komy.csv").readText()
+    private val koms = Kom.parse(text)
+
+    private class Ride(val cues: List<Pair<KomCue, KomView>>, val views: List<KomView>)
+
+    private fun ride(kom: Kom, seconds: Double, coach: KomCoach, route: Boolean): Ride {
+        val s = kom.line.start
+        val e = kom.line.end
+        val spots = listOf(Spot(s.lat - 0.054, s.lng)) + (0..200).map { kom.line.spotAt(kom.line.length * it / 200) } + Spot(e.lat + 0.02, e.lng)
+        val line = Line(spots)
+        if (route) coach.navigate(encode(spots)) else coach.roam = true
+        coach.startRide()
+        val cues = ArrayList<Pair<KomCue, KomView>>()
+        val views = ArrayList<KomView>()
+        val into = line.length - kom.line.length - Line.meters(e, spots.last())
+        var at = 0.0
+        var t = 0.0
+        while (at < line.length) {
+            val p = line.spotAt(at)
+            val v = if (at < into) 8.0 else kom.line.length / seconds
+            coach.onLocation(p.lat, p.lng, v, t).forEach { cues += it to coach.view }
+            views += coach.view
+            // Ostatni krok przed startem kończy się dokładnie na nim, żeby czas segmentu był znany.
+            val step = if (at < into && at + v > into) into - at else v
+            at += step
+            t += step / v
+        }
+        return Ride(cues, views)
+    }
+
+    private fun encode(spots: List<Spot>): String {
+        val out = StringBuilder()
+        fun add(v: Int) {
+            var x = if (v < 0) (v shl 1).inv() else v shl 1
+            while (x >= 32) { out.append(((32 or (x and 31)) + 63).toChar()); x = x shr 5 }
+            out.append((x + 63).toChar())
+        }
+        var lat = 0
+        var lng = 0
+        for (p in spots) {
+            val a = Math.round(p.lat * 1e5).toInt()
+            val b = Math.round(p.lng * 1e5).toInt()
+            add(a - lat); add(b - lng)
+            lat = a; lng = b
+        }
+        return out.toString()
+    }
+
+    @Test fun list() {
+        assertEquals(3, koms.size)
+        assertTrue(Kom.version(text) > 0)
+        assertEquals(2130.0, koms[0].line.length, 15.0)
+        assertTrue(Kom.parse("# wersja 9\nzepsuty;wiersz\n").isEmpty())
+    }
+
+    @Test fun winsAndWarnsInTime() {
+        for (kom in koms) {
+            val r = ride(kom, kom.seconds - 6, KomCoach(koms), true)
+            assertEquals(kom.name, listOf(KomCue.REST, KomCue.GO, KomCue.START, KomCue.WON), r.cues.map { it.first })
+            assertEquals(5000.0, r.cues[0].second.meters, 30.0)
+            assertEquals(105.0, r.cues[1].second.meters, 10.0)
+            assertEquals(-6.0, r.cues[3].second.seconds, 1.5)
+            assertTrue(r.views.filter { it.phase == KomPhase.ON }.takeLast(50).all { it.meters < 0 })
+        }
+    }
+
+    @Test fun losesAndShowsMissingMeters() {
+        val kom = koms.last()
+        val r = ride(kom, kom.seconds + 8, KomCoach(listOf(kom)), false)
+        assertEquals(KomCue.LOST, r.cues.last().first)
+        assertEquals(8.0, r.cues.last().second.seconds, 1.5)
+        assertTrue(r.views.last { it.phase == KomPhase.ON }.meters in 30.0..90.0)
+    }
+
+    /** Pod prąd i bez trasy w zwykłym trybie kafelek nie rusza pomiaru. */
+    @Test fun ignoresOppositeDirection() {
+        val kom = koms.last()
+        val coach = KomCoach(koms).also { it.roam = true; it.startRide() }
+        var at = kom.line.length
+        var t = 0.0
+        val cues = ArrayList<KomCue>()
+        while (at > 0) {
+            val p = kom.line.spotAt(at)
+            cues += coach.onLocation(p.lat, p.lng, 7.0, t)
+            at -= 7; t += 1
+        }
+        assertTrue(KomCue.START !in cues)
+        val quiet = KomCoach(koms).also { it.startRide() }
+        assertTrue(quiet.onLocation(kom.line.start.lat, kom.line.start.lng, 7.0, 0.0).isEmpty())
+        assertEquals(KomPhase.NONE, quiet.view.phase)
+    }
+}

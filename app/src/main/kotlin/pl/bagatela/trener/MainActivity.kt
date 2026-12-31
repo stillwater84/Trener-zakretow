@@ -60,7 +60,11 @@ class MainActivity : Activity() {
         title("Trener")
         choice(listOf("Włączony" to on, "Wyłączony" to !on), Paints.GREEN) { i -> Store.setEnabled(this, i == 0) }
         choice(Mode.entries.map { it.label to (it == mode) }, ModeTile.color(mode)) { i -> Store.setMode(this, Mode.entries[i]) }
-        val about = if (mode == Mode.CORNERS) "Ocenia czas każdego zakrętu." else {
+        val about = if (mode == Mode.CORNERS) "Ocenia czas każdego zakrętu." else if (mode == Mode.KOM) {
+            "5 km przed KOM-em dźwięk i zielony: odpoczywaj. 100 m przed czerwony: rozpędzaj. Na segmencie metry do lidera: minus i zielony, gdy prowadzisz, pomarańczowy, gdy gonisz. " +
+                "Lider jedzie równo, bo Strava podaje tylko jego czas. Z wczytaną trasą kafelek „Trener: KOM” działa w każdym trybie.\n\n" +
+                Store.koms(this).joinToString("\n") { "${it.name}: ${clock(it.seconds.toInt())}, ${it.leader}" }
+        } else {
             val next = Store.nextRace(this)
             val goal = Goal.pick(null, Goal.plan(Store.plan(this), next, LocalDate.now().toString(), next?.track), Store.rider(this))
             when {

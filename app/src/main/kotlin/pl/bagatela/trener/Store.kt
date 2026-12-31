@@ -33,6 +33,7 @@ data class CornerEvent(val corner: String, val verdict: Verdict, val balance: Do
 object Store {
     private const val FILE = "przejazdy.csv"
     private const val LAPS = "kolka.csv"
+    private const val KOMS = "komy.csv"
 
     /** Czasy liczone od linii oficjalnego segmentu. Wersja 4.0 liczyła od innego miejsca, więc jej plik „duch.csv” pomijam. */
     private const val GHOST = "duch_segment.csv"
@@ -57,6 +58,26 @@ object Store {
     /** Stan trenera mocy dla kafelka. Podpina go usługa. */
     @Volatile
     var power: (() -> PowerView)? = null
+
+    /** Stan trybu KOM dla kafelka. Podpina go usługa. */
+    @Volatile
+    var kom: (() -> KomView)? = null
+
+    /** Segmenty do zdobycia: pobrane z internetu albo z dodatku, zależnie od tego, które są nowsze. */
+    fun koms(context: Context): List<Kom> {
+        val ready = asset(context, KOMS)
+        val file = File(context.filesDir, KOMS)
+        val mine = if (file.exists()) runCatching { file.readText() }.getOrDefault("") else ""
+        return Kom.parse(if (Kom.version(mine) > Kom.version(ready)) mine else ready)
+    }
+
+    /** Zapisuje pobraną listę. false: lista jest pusta, uszkodzona albo nie jest nowsza. */
+    fun saveKoms(context: Context, text: String): Boolean {
+        val file = File(context.filesDir, KOMS)
+        val known = maxOf(Kom.version(asset(context, KOMS)), if (file.exists()) Kom.version(file.readText()) else 0)
+        if (Kom.version(text) <= known || Kom.parse(text).isEmpty()) return false
+        return runCatching { file.writeText(text) }.isSuccess
+    }
 
     /** Włącznik całego trenera. Wyłączony milczy, ale zakręty i minuty zapisuje dalej. */
     fun enabled(context: Context) = prefs(context).getBoolean("wlaczony", true)

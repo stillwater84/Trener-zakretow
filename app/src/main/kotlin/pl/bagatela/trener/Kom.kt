@@ -1,0 +1,354 @@
+package pl.bagatela.trener
+
+import kotlin.math.cos
+import kotlin.math.hypot
+
+/** Punkt mapy w stopniach. */
+data class Spot(val lat: Double, val lng: Double)
+
+/** Linia na mapie liczona w metrach: segment albo cała trasa. */
+class Line(spots: List<Spot>) {
+    private val lat0 = spots.first().lat
+    private val lng0 = spots.first().lng
+    private val kx = 111320.0 * cos(Math.toRadians(lat0))
+    private val xs = DoubleArray(spots.size) { (spots[it].lng - lng0) * kx }
+    private val ys = DoubleArray(spots.size) { (spots[it].lat - lat0) * KY }
+    private val sums = DoubleArray(spots.size).also { for (i in 1 until it.size) it[i] = it[i - 1] + hypot(xs[i] - xs[i - 1], ys[i] - ys[i - 1]) }
+    val length = sums.last()
+    val start = spots.first()
+    val end = spots.last()
+
+    /** at: metry od początku, off: metry w bok od linii. */
+    data class Place(val at: Double, val off: Double)
+
+    /** Najbliższe miejsce między from a to. Przed początkiem at jest ujemne, za końcem większe od długości. */
+    fun place(p: Spot, from: Double = -1e9, to: Double = 1e9): Place? {
+        val px = (p.lng - lng0) * kx
+        val py = (p.lat - lat0) * KY
+        var best: Place? = null
+        for (i in 1 until xs.size) {
+            if (sums[i] < from || sums[i - 1] > to) continue
+            val dx = xs[i] - xs[i - 1]
+            val dy = ys[i] - ys[i - 1]
+            val len = sums[i] - sums[i - 1]
+            if (len <= 0) continue
+            var t = ((px - xs[i - 1]) * dx + (py - ys[i - 1]) * dy) / (len * len)
+            if (i > 1) t = maxOf(t, 0.0)
+            if (i < xs.size - 1) t = minOf(t, 1.0)
+            val off = hypot(px - xs[i - 1] - t * dx, py - ys[i - 1] - t * dy)
+            if (best == null || off < best.off) best = Place(sums[i - 1] + t * len, off)
+        }
+        return best
+    }
+
+    fun spotAt(at: Double): Spot {
+        var i = 1
+        while (i < sums.size - 1 && sums[i] < at) i++
+        val len = sums[i] - sums[i - 1]
+        val t = if (len > 0) ((at - sums[i - 1]) / len).coerceIn(0.0, 1.0) else 0.0
+        return Spot(lat0 + (ys[i - 1] + (ys[i] - ys[i - 1]) * t) / KY, lng0 + (xs[i - 1] + (xs[i] - xs[i - 1]) * t) / kx)
+    }
+
+    /** Wszystkie miejsca, w których linia przechodzi obok punktu. */
+    fun visits(p: Spot, near: Double): List<Double> {
+        val found = ArrayList<Double>()
+        var best: Place? = null
+        var at = 0.0
+        while (at <= length) {
+            val here = place(p, at, at + STEP)
+            if (here != null && here.off <= near) {
+                if (best == null || here.off < best.off) best = here
+            } else if (best != null) {
+                found += best.at
+                best = null
+            }
+            at += STEP
+        }
+        best?.let { found += it.at }
+        return found
+    }
+
+    companion object {
+        private const val KY = 111200.0
+        private const val STEP = 25.0
+
+        /** Zapis Google, dokładność 5 miejsc. Tak trasę podaje Karoo. */
+        fun decode(text: String): List<Spot> {
+            val out = ArrayList<Spot>()
+            var i = 0
+            var lat = 0
+            var lng = 0
+            fun next(): Int {
+                var shift = 0
+                var value = 0
+                while (i < text.length) {
+                    val b = text[i++].code - 63
+                    value = value or ((b and 31) shl shift)
+                    shift += 5
+                    if (b < 32) break
+                }
+                return if (value and 1 != 0) (value shr 1).inv() else value shr 1
+            }
+            while (i < text.length) {
+                lat += next()
+                lng += next()
+                out += Spot(lat / 1e5, lng / 1e5)
+            }
+            return out
+        }
+
+        fun meters(a: Spot, b: Spot) = hypot((a.lat - b.lat) * KY, (a.lng - b.lng) * 111320.0 * cos(Math.toRadians(a.lat)))
+    }
+}
+
+/** Segment do zdobycia: rekord w sekundach i droga od startu do mety. */
+class Kom(val name: String, val seconds: Double, val leader: String, spots: List<Spot>) {
+    val line = Line(spots)
+
+    companion object {
+        /** Wiersze: nazwa;sekundy rekordu;lider;punkty „szer,dł szer,dł”. Pierwszy wiersz: „# wersja N”. */
+        fun parse(text: String): List<Kom> = text.lines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }.mapNotNull { row ->
+            val f = row.split(";")
+            runCatching {
+                val spots = f[3].trim().split(" ").map { p -> p.split(",").let { Spot(it[0].toDouble(), it[1].toDouble()) } }
+                Kom(f[0].trim(), f[1].toDouble(), f[2].trim(), spots).takeIf { spots.size > 1 && it.seconds > 0 && it.line.length > 50 }
+            }.getOrNull()
+        }
+
+        fun version(text: String): Int = Regex("# wersja (\\d+)").find(text)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+    }
+}
+
+/** Etap jazdy względem KOM-u. */
+enum class KomPhase { NONE, FAR, REST, GO, ON, DONE }
+
+/**
+ * To, co widać na kafelku. meters: przed segmentem odległość do startu, na segmencie strata do lidera
+ * (minus: prowadzisz). seconds: wynik na mecie, minus to KOM.
+ */
+data class KomView(val phase: KomPhase, val name: String = "", val meters: Double = 0.0, val left: Double = 0.0, val seconds: Double = 0.0)
+
+/** Zdarzenie warte dźwięku. */
+enum class KomCue { REST, GO, START, WON, LOST }
+
+/** Prowadzi przez KOM-y: odległość do startu, rozpęd, wirtualny lider i wynik. */
+class KomCoach(private val koms: List<Kom>) {
+    private class Stop(val kom: Kom, val at: Double) {
+        var rested = false
+        var warned = false
+        var gone = false
+    }
+
+    /** Najbliższe minięcie startu: jego chwila to początek pomiaru, tak jak na Stravie. */
+    private class Gate(var meters: Double = 1e9, var at: Double = 0.0)
+
+    private class Run(val kom: Kom, val stop: Stop?, val gate: Gate, var at: Double) {
+        var lostSince: Double? = null
+        var last = 0.0
+
+        /** Najbliższe minięcie mety: ratuje pomiar, gdy zawracasz dokładnie na niej. */
+        val finish = Gate()
+    }
+
+    private var routeText: String? = null
+    private var route: Line? = null
+    private var position: Double? = null
+    private var stops = emptyList<Stop>()
+    private var free = koms.map { Stop(it, 0.0) }
+    private val gates = koms.associateWith { Gate() }
+    private var before: Pair<Spot, Double>? = null
+    private var run: Run? = null
+    private var doneAt = -1e9
+
+    /** Bez wczytanej trasy szuka segmentów w pobliżu tylko w trybie KOM. */
+    var roam = false
+
+    @Volatile
+    var view = KomView(KomPhase.NONE)
+        private set
+
+    /** Rozpęd i segment: wtedy reszta trenera milczy. */
+    val busy get() = view.phase == KomPhase.GO || view.phase == KomPhase.ON
+    val resting get() = view.phase == KomPhase.REST
+
+    fun startRide() {
+        reset()
+        position = null
+        (stops + free).forEach { it.rested = false; it.warned = false; it.gone = false }
+        view = KomView(KomPhase.NONE)
+    }
+
+    /** Pauza albo koniec zapisu: pomiar przerwany. */
+    fun reset() {
+        run = null
+        before = null
+        gates.values.forEach { it.meters = 1e9 }
+        doneAt = -1e9
+    }
+
+    /** Trasa z nawigacji Karoo albo null. Ta sama trasa podana drugi raz niczego nie zeruje. */
+    fun navigate(polyline: String?, reversed: Boolean = false) {
+        val key = polyline?.let { "$reversed$it" }
+        if (key == routeText) return
+        routeText = key
+        position = null
+        val spots = polyline?.let { Line.decode(it) }.orEmpty().let { if (reversed) it.reversed() else it }
+        route = if (spots.size > 1) Line(spots) else null
+        stops = route?.let { line -> koms.flatMap { on(line, it) }.sortedBy { it.at } }.orEmpty()
+    }
+
+    /** KOM-y na trasie w kolejności jazdy: nazwa i metry od początku. */
+    fun plan(): List<Pair<String, Double>> = stops.map { it.kom.name to it.at }
+
+    /** Trasa prowadzi segmentem, gdy mija jego start, środek i metę we właściwej kolejności. */
+    private fun on(line: Line, kom: Kom): List<Stop> = line.visits(kom.line.start, NEAR_M).filter { at ->
+        val len = kom.line.length
+        val end = line.place(kom.line.end, at + len * 0.8, at + len * 1.2 + 60)
+        val middle = line.place(kom.line.spotAt(len / 2), at, at + len + 60)
+        end != null && end.off < NEAR_M && end.at > at + len * 0.7 && middle != null && middle.off < NEAR_M
+    }.map { Stop(kom, it) }
+
+    fun onLocation(lat: Double, lng: Double, speed: Double, now: Double): List<KomCue> {
+        val here = Spot(lat, lng)
+        val cues = ArrayList<KomCue>()
+        passGates(here, now)
+        follow(here)
+        val active = run
+        if (active != null) ride(active, here, now, cues) else if (!start(here, now, cues)) approach(here, speed, now, cues)
+        before = here to now
+        return cues
+    }
+
+    /** Pilnuje, kiedy dokładnie minąłeś start każdego segmentu, z dokładnością lepszą niż odczyt co sekundę. */
+    private fun passGates(here: Spot, now: Double) {
+        val (from, then) = before ?: return
+        for ((kom, gate) in gates) {
+            if (Line.meters(here, kom.line.start) < 300) pass(gate, kom.line.start, from, then, here, now)
+            else if (run?.kom !== kom) gate.meters = 1e9
+        }
+        run?.let { if (it.at > it.kom.line.length - 80) pass(it.finish, it.kom.line.end, from, then, here, now) }
+    }
+
+    private fun pass(gate: Gate, post: Spot, from: Spot, then: Double, here: Spot, now: Double) {
+        if (Line.meters(from, here) < 0.5) return
+        val leg = Line(listOf(from, here))
+        val at = (leg.place(post)?.at ?: return).coerceIn(0.0, leg.length)
+        val meters = Line.meters(leg.spotAt(at), post)
+        if (meters > gate.meters) return
+        gate.meters = meters
+        gate.at = then + (now - then) * at / leg.length
+    }
+
+    private fun follow(here: Spot) {
+        val line = route ?: return
+        val last = position
+        val close = last?.let { line.place(here, it - 60, it + 400) }?.takeIf { it.off < OFF_M }
+        // Po zjechaniu z trasy szukam najpierw dalszego ciągu, a dopiero potem czegokolwiek.
+        val found = close ?: line.place(here, last ?: -1e9)?.takeIf { it.off < OFF_M } ?: line.place(here)?.takeIf { it.off < OFF_M }
+        position = found?.at?.coerceIn(0.0, line.length) ?: last
+        away = found == null
+    }
+
+    private var away = false
+
+    private fun candidates() = if (route != null) stops else if (roam) free else emptyList()
+
+    private fun start(here: Spot, now: Double, cues: MutableList<KomCue>): Boolean {
+        for (stop in candidates()) {
+            if (stop.gone && route == null) continue
+            val gate = gates.getValue(stop.kom)
+            if (gate.meters > GATE_M || now - gate.at > 40) continue
+            // Ten sam segment może być na trasie kilka razy: liczy się tylko najbliższe miejsce.
+            if (route != null && (stop.gone || position?.let { kotlin.math.abs(it - stop.at) > 250 } == true)) continue
+            val place = stop.kom.line.place(here, -1.0, 150.0) ?: continue
+            if (place.off > GATE_M || place.at !in 8.0..150.0) continue
+            // Dopóki do startu się zbliżam, to jadę pod prąd.
+            if (Line.meters(here, stop.kom.line.start) < gate.meters + 5) continue
+            stop.gone = true
+            run = Run(stop.kom, stop, gate, place.at).also { it.last = now }
+            cues += KomCue.START
+            show(run!!, now)
+            return true
+        }
+        return false
+    }
+
+    private fun ride(r: Run, here: Spot, now: Double, cues: MutableList<KomCue>) {
+        val len = r.kom.line.length
+        val place = r.kom.line.place(here, r.at - 60, r.at + 200)
+        if (place == null || place.off > OFF_M) {
+            val since = r.lostSince ?: now.also { r.lostSince = it }
+            if (now - since > 15) {
+                run = null
+                r.gate.meters = 1e9
+                view = KomView(KomPhase.NONE)
+            } else {
+                view = view.copy(meters = gap(r, now))
+            }
+            return
+        }
+        r.lostSince = null
+        val passed = r.finish.meters < 25 && Line.meters(here, r.kom.line.end) > r.finish.meters + 12
+        if (place.at >= len || passed) {
+            val crossed = if (r.finish.meters < 40) r.finish.at else now
+            val seconds = crossed - r.gate.at - r.kom.seconds
+            view = KomView(KomPhase.DONE, r.kom.name, seconds / r.kom.seconds * len, 0.0, seconds)
+            cues += if (seconds < 0) KomCue.WON else KomCue.LOST
+            r.gate.meters = 1e9
+            run = null
+            doneAt = now
+            return
+        }
+        r.at = place.at
+        r.last = now
+        show(r, now)
+    }
+
+    /** Ile metrów przede mną jest lider. Jedzie równo, bo Strava podaje tylko jego czas na mecie. */
+    private fun gap(r: Run, now: Double) = (now - r.gate.at) / r.kom.seconds * r.kom.line.length - r.at
+
+    private fun show(r: Run, now: Double) {
+        view = KomView(KomPhase.ON, r.kom.name, gap(r, now), r.kom.line.length - r.at)
+    }
+
+    private fun approach(here: Spot, speed: Double, now: Double, cues: MutableList<KomCue>) {
+        val next = if (route != null) {
+            val at = position
+            // Start minięty bez wjazdu na segment przepada.
+            if (at != null && !away) stops.forEach { if (at > it.at + 150) it.gone = true }
+            stops.firstOrNull { !it.gone }?.let { it to if (at == null || away) Line.meters(here, it.kom.line.start) else maxOf(it.at - at, 0.0) }
+        } else {
+            candidates().filter { !it.gone }.map { it to Line.meters(here, it.kom.line.start) }.minByOrNull { it.second }
+        }
+        val (stop, meters) = next ?: run {
+            if (now - doneAt > SHOW_S) view = KomView(KomPhase.NONE)
+            return
+        }
+        val phase = when {
+            meters <= GO_M + speed.coerceIn(0.0, 15.0) -> KomPhase.GO
+            meters <= REST_M -> KomPhase.REST
+            else -> KomPhase.FAR
+        }
+        if (phase == KomPhase.GO && !stop.warned) {
+            stop.warned = true
+            stop.rested = true
+            cues += KomCue.GO
+        }
+        // Wynik poprzedniego segmentu zostaje na chwilę, chyba że trzeba się już rozpędzać.
+        if (now - doneAt < SHOW_S && phase != KomPhase.GO) return
+        if (phase == KomPhase.REST && !stop.rested) {
+            stop.rested = true
+            cues += KomCue.REST
+        }
+        view = KomView(phase, stop.kom.name, meters)
+    }
+
+    companion object {
+        const val REST_M = 5000.0
+        const val GO_M = 100.0
+        const val SHOW_S = 25.0
+        private const val NEAR_M = 45.0
+        private const val OFF_M = 60.0
+        private const val GATE_M = 40.0
+    }
+}

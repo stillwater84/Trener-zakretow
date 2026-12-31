@@ -57,13 +57,13 @@ class Intervals(private val context: Context, private val karoo: KarooSystemServ
         }
     }
 
-    private fun text(body: ByteArray?): String {
-        if (body == null) return ""
-        val zipped = body.size > 2 && body[0] == 0x1f.toByte() && body[1] == 0x8b.toByte()
-        return if (zipped) GZIPInputStream(body.inputStream()).bufferedReader().use { it.readText() } else String(body)
-    }
-
     companion object {
+        fun text(body: ByteArray?): String {
+            if (body == null) return ""
+            val zipped = body.size > 2 && body[0] == 0x1f.toByte() && body[1] == 0x8b.toByte()
+            return if (zipped) GZIPInputStream(body.inputStream()).bufferedReader().use { it.readText() } else String(body)
+        }
+
         /** Kilka jazd jednego dnia to jeden trening w częściach, więc limity się sumują. Wyścig nie ma limitu. */
         fun plan(events: JSONArray): DayPlan {
             val all = (0 until events.length()).map { events.getJSONObject(it) }

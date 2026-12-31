@@ -29,6 +29,12 @@
         graphical="true"
         icon="@drawable/ic_trener" />
     <DataType
+        typeId="kom"
+        displayName="@string/kom"
+        description="@string/kom_opis"
+        graphical="true"
+        icon="@drawable/ic_trener" />
+    <DataType
         typeId="warunki_sucho"
         displayName="@string/warunki_sucho"
         description="@string/warunki_opis"

@@ -11,7 +11,7 @@ class TapReceiver : BroadcastReceiver() {
         val clips = when {
             intent.hasExtra(CONDITION) -> Store.choose(app, Condition.of(intent.getIntExtra(CONDITION, 0)))
             intent.hasExtra(SWITCH) -> Store.setEnabled(app, !Store.enabled(app))
-            intent.hasExtra(MODE) -> Store.setMode(app, if (Store.mode(app) == Mode.POWER) Mode.CORNERS else Mode.POWER)
+            intent.hasExtra(MODE) -> Store.setMode(app, Store.mode(app).next())
             else -> return
         }
         Store.say?.invoke(clips)

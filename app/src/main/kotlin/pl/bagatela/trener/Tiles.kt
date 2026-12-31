@@ -21,6 +21,7 @@ import io.hammerhead.karooext.models.UpdateGraphicConfig
 import io.hammerhead.karooext.models.ViewConfig
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /** Połówka kafelka z jedną wielką liczbą. */
 data class Half(val label: String, val number: String, val background: Int, val ink: Int = Color.WHITE)
@@ -43,6 +44,7 @@ object Paints {
     val GREY = Color.rgb(105, 105, 105)
     val RED = Color.rgb(200, 15, 25)
     val AMBER = Color.rgb(255, 190, 0)
+    val ORANGE = Color.rgb(255, 140, 0)
     val IDLE = Color.rgb(30, 30, 30)
 }
 
@@ -135,6 +137,7 @@ class CornerTile(extension: String) : Tile(extension, "zakret") {
     override fun face(context: Context, now: Long): Face = when {
         !Store.enabled(context) -> Face("cisza", "trener wyłączony", Paints.IDLE, Color.rgb(170, 170, 170))
         Store.mode(context) == Mode.POWER -> powerFace(Store.power?.invoke())
+        Store.mode(context) == Mode.KOM -> KomTile.face(Store.kom?.invoke())
         else -> cornerFace(context, now)
     }
 
@@ -275,9 +278,42 @@ class ModeTile(extension: String) : Tile(extension, "tryb") {
     override fun tap(context: Context) = broadcast(context, 201, TapReceiver.MODE)
 
     companion object {
-        fun color(m: Mode) = if (m == Mode.POWER) Color.rgb(125, 45, 160) else Color.rgb(20, 95, 200)
+        fun color(m: Mode) = when (m) {
+            Mode.CORNERS -> Color.rgb(20, 95, 200)
+            Mode.POWER -> Color.rgb(125, 45, 160)
+            Mode.KOM -> Color.rgb(190, 80, 0)
+        }
 
-        fun face(m: Mode, on: Boolean) = Face(m.label, if (m == Mode.POWER) "dotknij: zakręty" else "dotknij: moc", if (on) color(m) else Paints.IDLE)
+        fun face(m: Mode, on: Boolean) = Face(m.label, "dotknij: ${if (m.next() == Mode.KOM) "KOM" else m.next().label.lowercase()}", if (on) color(m) else Paints.IDLE)
+    }
+}
+
+/** KOM: odległość do startu, a na segmencie metry do lidera. Działa w każdym trybie. */
+class KomTile(extension: String) : Tile(extension, "kom") {
+    override fun face(context: Context, now: Long) = face(Store.kom?.invoke())
+    override fun sample() = face(KomView(KomPhase.ON, "XC → Trąba", -20.0, 640.0))
+    override fun value() = Store.kom?.invoke()?.meters ?: 0.0
+
+    companion object {
+        fun face(v: KomView?): Face = when (v?.phase) {
+            null, KomPhase.NONE -> Face("–", "brak KOM-u przed Tobą", Paints.IDLE, tag = "KOM")
+            KomPhase.FAR -> Face(distance(v.meters), v.name, Paints.IDLE, tag = "KOM")
+            KomPhase.REST -> Face(distance(v.meters), "odpoczywaj · ${v.name}", Paints.GREEN, tag = "KOM")
+            KomPhase.GO -> Face(distance(v.meters), "rozpędzaj!", Paints.RED, tag = "KOM")
+            KomPhase.ON -> {
+                val gap = v.meters.roundToInt()
+                val left = "do mety ${distance(v.left)}"
+                if (gap <= 0) Face(if (gap == 0) "0" else "−${-gap}", "prowadzisz · $left", Paints.GREEN, tag = "KOM")
+                else Face("$gap", "gonisz · $left", Paints.ORANGE, Color.BLACK, tag = "KOM")
+            }
+            KomPhase.DONE ->
+                if (v.seconds < 0) Face("KOM!", "${signed(v.seconds)} s · ${v.name}", Paints.GREEN, tag = "KOM")
+                else Face("${signed(v.seconds)} s", "do KOM-u · ${v.name}", Paints.GREY, tag = "KOM")
+        }
+
+        /** Z daleka w kilometrach, a od kilometra w metrach. */
+        fun distance(m: Double): String =
+            if (m >= 1000) String.format(Locale.forLanguageTag("pl"), "%.1f km", m / 1000) else "${m.roundToInt()} m"
     }
 }
 
