@@ -166,7 +166,7 @@ class MocTest {
 
     /** Próba wyścigu z planu: ten sam cel i te same granice tętna co w wyścigu. */
     @Test fun raceTempoLapsUseRaceHeart() {
-        val trial = Goal.pick(null, DayPlan("Kółka", 780, ifMax = 0.85, hardPercent = 95.0), Rider.DEFAULT)
+        val trial = Goal.pick(null, DayPlan("Kółka", 780, ifMax = 0.85, hardPercent = 97.0), Rider.DEFAULT)
         assertEquals(racing.target, trial.target, 0.01)
         assertTrue("przystopuj" !in ride(trial, 600, bpm = 178.0) { 265.0 })
         assertTrue("przystopuj" in ride(trial, 600, bpm = 182.0) { 265.0 })
@@ -232,7 +232,7 @@ class MocTest {
         assertTrue(said.toString(), said.none { it == "przystopuj" })
     }
 
-    @Test fun raceTargetIsLapAverage() = assertEquals(250.69, Goal.pick(null, DayPlan("Wyścig", null, race = true), Rider.DEFAULT).target, 0.01)
+    @Test fun raceTargetIsLapAverage() = assertEquals(255.97, Goal.pick(null, DayPlan("Wyścig", null, race = true), Rider.DEFAULT).target, 0.01)
 
     @Test fun targetFollowsGrade() {
         fun aim(grade: Double): Double {

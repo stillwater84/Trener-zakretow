@@ -24,9 +24,9 @@ Dodatek do Hammerhead Karoo 3. Po każdym znanym zakręcie mówi w słuchawkach 
 - **Zmęczenie:** gdy trzy uwagi nic nie dały, a tętno jest wysokie, obniża cel o 2%.
 - **Linia kółka:** na Bagateli to linia oficjalnego segmentu Stravy (wiersz `l` w `*_mapa.csv`), 125 m za zakrętem 22. Od niej liczą się czasy, numer kółka i rekord.
 - **Duch:** co kilometr mówi, ile zyskujesz do najlepszego kółka w tym kierunku. Nowy rekord zapisuje sam.
-- **Cel:** trening uruchomiony na Karoo, potem plan dnia z Intervals (główna część; wyścig 95% progu, czyli ok. 251 W średnio na kółko; mocne kółka od 93% to próba wyścigu z wyścigowymi granicami tętna), a bez planu 100% progu. Procent to wysiłek (NP), więc średnia kółka jest o 8% niższa. Na trasie z profilem (`*_profil.csv`) cel zmienia się z nachyleniem. W spokojny dzień (IF ≤ 0,76) mówi tylko „lżej”.
+- **Cel:** trening uruchomiony na Karoo, potem plan dnia z Intervals (główna część; wyścig 97% progu, czyli ok. 256 W średnio na kółko; mocne kółka od 93% to próba wyścigu z wyścigowymi granicami tętna), a bez planu 100% progu. Procent to wysiłek (NP), więc średnia kółka jest o 8% niższa. Na trasie z profilem (`*_profil.csv`) cel zmienia się z nachyleniem. W spokojny dzień (IF ≤ 0,76) mówi tylko „lżej”.
 
-**Wyścig:** gdy w Intervals jest wyścig na dziś, trener liczy kółka od startu jazdy. Liczbę kółek i metę bierze z opisu, np. „4 kółka, meta 600 m za linią”. Bez wpisu zakłada 4 kółka i metę na linii kółka. Na ostatnim kółku:
+**Wyścig:** gdy w Intervals jest wyścig na dziś, trener liczy kółka od startu jazdy. Liczbę kółek i metę bierze z opisu, np. „4 kółka, meta 600 m za linią”. Trening z dopiskiem „Próba wyścigu: 2 kółka” działa tak samo, więc da się to przećwiczyć. Rozgrzewkę zapisz jako osobną jazdę, bo kółka liczą się od startu zapisu. Bez wpisu zakłada 4 kółka i metę na linii kółka. Na ostatnim kółku:
 
 1. Zapowiada atak na najdłuższej prostej 1,2–3 km przed metą (w styczniu: za zakrętem 11).
 2. Liczy z profilu trasy i zapasu mocy, na ile watów starczy do samej kreski. Zwykle ok. 320 W na płaskim i 400 W na podjeździe, z zapasem w tętnie ok. 335 i 430 W.

@@ -84,8 +84,8 @@ data class Goal(
     }
 
     companion object {
-        /** 15.11.2026 cztery kółka wyszły po ok. 249 W przy tętnie 170, a 31.12 jedno 250 W przy 172. To daje 251 W. */
-        const val RACE = 0.95
+        /** 15.11.2026 cztery kółka wyszły średnio po 254 W przy tętnie 170, a 31.12 jedno 252 W przy 172. To daje 256 W. */
+        const val RACE = 0.97
 
         /** Od tylu procent progu (NP) mocne kółko z planu to próba wyścigu i ma wyścigowe granice tętna. */
         const val RACE_TEMPO = 93.0
@@ -153,6 +153,9 @@ object Hints {
         val middle = (low + (g[5].toDoubleOrNull() ?: low)) / 2
         if (seconds < 300 || low < 80 || middle > 106) null else seconds to middle
     }.maxByOrNull { it.first }?.second
+
+    /** Trening, który ma działać jak wyścig: licznik kółek, atak i finisz. */
+    fun trial(description: String) = description.contains("próba wyścigu", ignoreCase = true)
 
     private val laps = Regex("(\\d{1,2})\\s*(?:x\\s*)?(?:kół|okrąż|rund|pętl)", RegexOption.IGNORE_CASE)
     private val finish = Regex("met[aęy]\\D{0,12}(\\d{1,4})\\s*m\\s+(za|przed)", RegexOption.IGNORE_CASE)

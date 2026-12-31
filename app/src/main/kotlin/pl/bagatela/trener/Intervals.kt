@@ -75,6 +75,10 @@ class Intervals(private val context: Context, private val karoo: KarooSystemServ
             val limits = rides.mapNotNull { Budget.seconds(it.optString("name"), it.optString("description")) }
             val name = rides.joinToString(" + ") { it.optString("name").substringBefore(" · Z5+") }
             val text = rides.map { it.optString("description") }
+            // Próba wyścigu prowadzi jak wyścig, ale limit mocnych minut z planu zostaje.
+            text.firstOrNull { Hints.trial(it) }?.let {
+                return DayPlan(name, if (limits.isEmpty()) null else limits.sum(), race = true, laps = Hints.laps(it), finish = Hints.finish(it))
+            }
             return DayPlan(
                 name, if (limits.isEmpty()) null else limits.sum(),
                 ifMax = text.mapNotNull { Hints.ifMax(it) }.maxOrNull(),

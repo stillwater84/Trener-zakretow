@@ -235,6 +235,9 @@ class PodgladTest {
             .put("description", "- 10m 50-60% Dojazd\n- 1m 90-95% Mocniej\n- 15m 88-95% Kółko 1\nIF ≤ 0,80")
         assertEquals(91.5, Intervals.plan(JSONArray().put(hard)).hardPercent!!, 1e-6)
         assertTrue(Intervals.plan(JSONArray().put(JSONObject().put("category", "RACE_B").put("name", "Wyścig"))).race)
+        val trial = JSONObject().put("category", "WORKOUT").put("type", "VirtualRide").put("name", "Próba · Z5+ ≤13 min")
+            .put("description", "Main Set 2x\n- 15m 95-99%\n\nBUDŻET: Z5–Z7 ≤ 13:00 · IF ≤ 0,82 · TSS ~95\n\nPRÓBA WYŚCIGU: 2 kółka, meta na linii segmentu.")
+        assertEquals(DayPlan("Próba", 780, race = true, laps = 2), Intervals.plan(JSONArray().put(trial)))
         assertEquals(Rider(285.0, 177.0, 20_000.0), Intervals.rider(JSONObject("""{"ftp":285,"lthr":177,"w_prime":null}""")))
         assertEquals(299.25, Intervals.zone5(JSONObject("""{"ftp":285,"power_zones":[55,75,90,105,120,150,999]}"""))!!, 1e-6)
     }
