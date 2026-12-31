@@ -56,6 +56,26 @@ object Pacing {
     const val UNKNOWN = 1.05
 }
 
+/**
+ * Najbliższy wyścig, na który trener jest ustawiony (plik wyscig.csv). Do dnia wyścigu każda mocna jazda po jego trasie
+ * jest próbą, bez względu na plan dnia. Po wyścigu wpis sam przestaje działać.
+ */
+data class NextRace(val day: String, val track: Int, val laps: Int, val finish: Double, val trialLaps: Int) {
+    /** today: rrrr-mm-dd. near: trasa, po której właśnie jadę w kierunku wyścigu. */
+    fun plan(today: String, near: Int?): DayPlan? = when {
+        today == day -> DayPlan("Wyścig", null, race = true, laps = laps, finish = finish)
+        today < day && near == track -> DayPlan("Próba wyścigu", null, race = true, laps = trialLaps, finish = finish, trial = true)
+        else -> null
+    }
+
+    companion object {
+        fun parse(text: String): NextRace? = runCatching {
+            val f = text.lines().first { it.isNotBlank() && !it.startsWith("#") }.trim().split(",")
+            NextRace(f[0], f[1].toInt(), f[2].toInt(), f[3].toDouble(), f[4].toInt())
+        }.getOrNull()
+    }
+}
+
 /** Cel mocy w tej chwili. low = null: tylko pułap, trener nigdy nie popędza. HARD: target to średnia całego kółka. */
 data class Goal(
     val kind: Kind,
@@ -71,6 +91,8 @@ data class Goal(
     /** Wyścig: ile kółek i ile metrów za linią kółka (minus: przed nią) jest meta. */
     val laps: Int? = null,
     val finish: Double = 0.0,
+    /** Próba wyścigu: kółka liczą się od chwili, gdy zaczyna się mocna jazda, więc rozgrzewka nie przeszkadza. */
+    val trial: Boolean = false,
 ) {
     enum class Kind {
         /** Krok treningu uruchomionego na Karoo. */
@@ -95,6 +117,10 @@ data class Goal(
         const val EASY_IF = 0.76
         const val EASY_TOP = 0.90
 
+        /** Co obowiązuje teraz: wyścig z kalendarza, potem ustawiony wyścig albo jego próba na tej trasie, na końcu plan dnia. */
+        fun plan(day: DayPlan?, next: NextRace?, today: String, near: Int?): DayPlan? =
+            if (day?.race == true && !day.trial) day else next?.plan(today, near) ?: day
+
         /** Cel od najdokładniejszego: krok treningu na Karoo, potem plan dnia, na końcu próg. */
         fun pick(step: Step?, plan: DayPlan?, rider: Rider): Goal {
             if (step != null) {
@@ -112,7 +138,7 @@ data class Goal(
                 else -> 1.0
             }
             return when {
-                plan?.race == true -> Goal(Kind.HARD, target * 0.88, target * 1.20, target, 0.94, 1.0, 1.04, true, plan.laps ?: LAPS, plan.finish ?: 0.0)
+                plan?.race == true -> Goal(Kind.HARD, target * 0.88, target * 1.20, target, 0.94, 1.0, 1.04, true, plan.laps ?: LAPS, plan.finish ?: 0.0, plan.trial)
                 // Próba wyścigu: granice tętna jak w wyścigu, ale cel prawie nie rośnie.
                 plan?.hardPercent != null && plan.hardPercent >= RACE_TEMPO -> Goal(Kind.HARD, target * 0.88, target * 1.20, target, 0.94, 1.0, 1.02)
                 // Plan jest planem: tętno może podnieść cel tylko do górnej granicy zakresu.

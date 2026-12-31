@@ -13,6 +13,7 @@ import io.hammerhead.karooext.models.RideState
 import io.hammerhead.karooext.models.StreamState
 import io.hammerhead.karooext.models.SystemNotification
 import io.hammerhead.karooext.models.UserProfile
+import java.time.LocalDate
 
 /** Usługa uruchamiana przez Karoo. Słucha jazdy, ocenia zakręty i liczy mocne minuty. */
 class TrenerExtension : KarooExtension("trener", BuildConfig.VERSION_NAME) {
@@ -46,6 +47,7 @@ class TrenerExtension : KarooExtension("trener", BuildConfig.VERSION_NAME) {
         val courses = Store.courses(this)
         tracker = CornerTracker(courses.flatMap { it.corners })
         coach = PowerCoach(Store.tracks(this)).also { it.bests = Store.bests(this) }
+        next = Store.nextRace(this)
         Store.power = { coach.view(seconds()) }
         summaries = courses.associate { it.index to LapSummary(it.corners.size) }
 
@@ -159,7 +161,7 @@ class TrenerExtension : KarooExtension("trener", BuildConfig.VERSION_NAME) {
     /** Zakręty z tego trybu nie trafiają do historii, bo odpuszcza się w nich celowo. */
     private fun onPowerMode(here: OnLocationChanged, now: Double) {
         coach.rider = Store.rider(this)
-        coach.goal = Goal.pick(step, Store.plan(this), coach.rider)
+        coach.goal = Goal.pick(step, Goal.plan(Store.plan(this), next, LocalDate.now().toString(), coach.near(now)), coach.rider)
         val clips = coach.onLocation(here.lat, here.lng, speed, now, System.currentTimeMillis())
         coach.finished?.let { Store.saveLap(this, it) }
         coach.finished = null
@@ -185,14 +187,17 @@ class TrenerExtension : KarooExtension("trener", BuildConfig.VERSION_NAME) {
     private fun announce() {
         if (Store.mode(this) == Mode.POWER) {
             // W wyścigu od razu słychać, czy trener zna liczbę kółek.
-            val plan = Store.plan(this)
-            val lap = if (plan?.race == true) Voice.lap(1, plan.laps ?: Goal.LAPS) else null
+            val plan = Goal.plan(Store.plan(this), next, LocalDate.now().toString(), null)
+            val lap = if (plan?.race == true && !plan.trial) Voice.lap(1, plan.laps ?: Goal.LAPS) else null
             say(listOfNotNull("gotowy", Mode.POWER.clip, lap))
             return
         }
         val chosen = Store.conditionChosen(this)
         say(listOf("gotowy", Store.condition(this).clip) + if (chosen) emptyList() else listOf("nie_wybrano"))
     }
+
+    /** Wyścig, na który trener jest ustawiony. */
+    private var next: NextRace? = null
 
     override fun onDestroy() {
         consumers.forEach { karoo.removeConsumer(it) }

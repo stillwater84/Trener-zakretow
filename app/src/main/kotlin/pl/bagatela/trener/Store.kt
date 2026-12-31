@@ -19,6 +19,8 @@ data class DayPlan(
     /** Wyścig: liczba kółek i miejsce mety z opisu. finish: metry za linią kółka, minus to przed nią. */
     val laps: Int? = null,
     val finish: Double? = null,
+    /** Próba wyścigu, a nie sam wyścig. */
+    val trial: Boolean = false,
 )
 
 /** Ocena przejazdu: werdykt, nagranie do odtworzenia i bilans względem poprzedniego. */
@@ -119,6 +121,9 @@ object Store {
         val slack = runCatching { asset(context, "${it.file}_luz.csv") }.getOrNull()
         Track(it.index, asset(context, "${it.file}_mapa.csv"), it.corners, profile, slack)
     }
+
+    /** Wyścig, na który trener jest teraz ustawiony. */
+    fun nextRace(context: Context): NextRace? = runCatching { NextRace.parse(asset(context, "wyscig.csv")) }.getOrNull()
 
     /** Najlepsze kółka dla ducha: zapisane na Karoo, a dopóki ich nie ma, te z dodatku. */
     fun bests(context: Context): Map<Int, DoubleArray> {
@@ -302,14 +307,16 @@ object Store {
         return DayPlan(p.getString("plan_nazwa", "") ?: "", p.getInt("plan_limit", -1).takeIf { it >= 0 },
             p.getBoolean("plan_wyscig", false),
             p.getFloat("plan_if", 0f).takeIf { it > 0 }?.toDouble(), p.getFloat("plan_moc", 0f).takeIf { it > 0 }?.toDouble(),
-            p.getInt("plan_kolka", 0).takeIf { it > 0 }, p.getFloat("plan_meta", Float.NaN).takeIf { !it.isNaN() }?.toDouble())
+            p.getInt("plan_kolka", 0).takeIf { it > 0 }, p.getFloat("plan_meta", Float.NaN).takeIf { !it.isNaN() }?.toDouble(),
+            p.getBoolean("plan_proba", false))
     }
 
     fun savePlan(context: Context, day: String, plan: DayPlan) {
         prefs(context).edit().putString("plan_dzien", day).putString("plan_nazwa", plan.name)
             .putInt("plan_limit", plan.seconds ?: -1).putBoolean("plan_wyscig", plan.race)
             .putFloat("plan_if", plan.ifMax?.toFloat() ?: 0f).putFloat("plan_moc", plan.hardPercent?.toFloat() ?: 0f)
-            .putInt("plan_kolka", plan.laps ?: 0).putFloat("plan_meta", plan.finish?.toFloat() ?: Float.NaN).apply()
+            .putInt("plan_kolka", plan.laps ?: 0).putFloat("plan_meta", plan.finish?.toFloat() ?: Float.NaN)
+            .putBoolean("plan_proba", plan.trial).apply()
     }
 
     /** Klucz do Intervals nigdy nie trafia do dziennika, historii ani na GitHuba. */

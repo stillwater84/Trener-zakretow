@@ -248,6 +248,48 @@ class MocTest {
         assertTrue(said.toString(), said.none { it == "przystopuj" })
     }
 
+    private val next = NextRace.parse(asset("wyscig.csv"))!!
+
+    /** Do dnia wyścigu trasa sama włącza próbę, w dniu wyścigu jest wyścig, potem zostaje plan dnia. */
+    @Test fun trackTurnsRaceOn() {
+        val easy = DayPlan("Grupa", 300, ifMax = 0.72)
+        val soon = NextRace("2027-01-10", 0, 4, 0.0, 2)
+        assertTrue(Goal.plan(easy, soon, "2027-01-01", 0)!!.let { it.trial && it.race && it.laps == 2 })
+        assertTrue(Goal.plan(null, soon, "2027-01-01", 0)!!.trial)
+        assertEquals(easy, Goal.plan(easy, soon, "2027-01-01", null))
+        assertTrue(Goal.plan(null, soon, "2027-01-10", null)!!.let { it.race && !it.trial && it.laps == 4 })
+        assertEquals(easy, Goal.plan(easy, soon, "2027-01-11", 0))
+        assertNull(NextRace.parse("# nic"))
+    }
+
+    /** Luźne kółko, mocny odcinek i przerwa na rozgrzewkę, a potem próba w tym samym zapisie: liczą się dwa ostatnie kółka. */
+    @Test fun trialIgnoresWarmUp() {
+        val points = asset("trzech_kroli_mapa.csv").lines().filter { it.startsWith("t,") }.map { r -> r.split(",").let { it[1].toDouble() to it[2].toDouble() } }
+        val c = PowerCoach(listOf(track))
+        c.startRide()
+        val said = ArrayList<String>()
+        var t = 0.0
+        var meters = 0.0
+        for (lap in 0..3) for (i in points.indices) {
+            val (a, b) = points[i] to points[(i + 1) % points.size]
+            val step = Math.hypot((b.first - a.first) * 110574, (b.second - a.second) * 69000)
+            val n = maxOf(1, (step / 7).toInt())
+            for (k in 0 until n) {
+                t += 1
+                meters += step / n
+                val warm = meters < 5900
+                c.goal = Goal.pick(null, Goal.plan(null, next, "2027-01-01", c.near(t)), Rider.DEFAULT)
+                c.onHeart(if (warm) 130.0 else 173.0, t)
+                c.onPower(if (warm) (if (meters in 2000.0..3000.0) 255.0 else 120.0) else minOf(c.aim, 420.0), t)
+                said += c.onLocation(a.first + (b.first - a.first) * k / n, a.second + (b.second - a.second) * k / n, 7.0, t, 0)
+            }
+        }
+        val story = listOf("zaczynamy", "k1z2", "ostatnie_kolko", "atak_za", "atak", "wszystko", "meta")
+        // Pierwsze „zaczynamy” to mocny odcinek rozgrzewki, drugie to już próba.
+        assertEquals(story.take(2) + story, said.filter { it in story })
+        assertEquals("meta", said.last())
+    }
+
     @Test fun raceTargetIsLapAverage() = assertEquals(255.97, Goal.pick(null, DayPlan("Wyścig", null, race = true), Rider.DEFAULT).target, 0.01)
 
     @Test fun targetFollowsGrade() {

@@ -15,6 +15,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
+import java.time.LocalDate
 
 /** Główny ekran: mocne minuty, mapa trasy i lista zakrętów. */
 class MainActivity : Activity() {
@@ -60,7 +61,8 @@ class MainActivity : Activity() {
         choice(listOf("Włączony" to on, "Wyłączony" to !on), Paints.GREEN) { i -> Store.setEnabled(this, i == 0) }
         choice(Mode.entries.map { it.label to (it == mode) }, ModeTile.color(mode)) { i -> Store.setMode(this, Mode.entries[i]) }
         val about = if (mode == Mode.CORNERS) "Ocenia czas każdego zakrętu." else {
-            val goal = Goal.pick(null, Store.plan(this), Store.rider(this))
+            val next = Store.nextRace(this)
+            val goal = Goal.pick(null, Goal.plan(Store.plan(this), next, LocalDate.now().toString(), next?.track), Store.rider(this))
             when {
                 goal.kind == Goal.Kind.EASY -> "Dziś w planie spokojna jazda. Odezwie się tylko, gdy przez pół minuty będzie ponad ${goal.high.toInt()} W."
                 else -> {
@@ -79,7 +81,7 @@ class MainActivity : Activity() {
         val meters = goal.finish.toInt()
         val finish = if (meters == 0) "na linii kółka" else "${abs(meters)} m ${if (meters > 0) "za linią kółka" else "przed linią kółka"}"
         val attack = Finish.attack(Store.tracks(this).first(), goal.finish, true)
-        return "Wyścig: ${goal.laps} ${if ((goal.laps ?: 0) in 2..4) "kółka" else "kółek"}, meta $finish." + (attack?.let { " Atak za zakrętem ${it.corner}, ${ui.num(it.left / 1000)} km przed metą." } ?: "")
+        return (if (goal.trial) "Mocna jazda po tej trasie to próba wyścigu, w każdy dzień: " else "Wyścig: ") + "${goal.laps} ${if ((goal.laps ?: 0) in 2..4) "kółka" else "kółek"}, meta $finish." + (attack?.let { " Atak za zakrętem ${it.corner}, ${ui.num(it.left / 1000)} km przed metą." } ?: "")
     }
 
     private fun choice(options: List<Pair<String, Boolean>>, active: Int, pick: (Int) -> List<String>) {

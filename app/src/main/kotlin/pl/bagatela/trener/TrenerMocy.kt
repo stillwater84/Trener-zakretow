@@ -150,6 +150,11 @@ class PowerCoach(private val tracks: List<Track>) {
             field = value
         }
 
+    /** Znana trasa, po której jadę w jej kierunku. Chwilowe zgubienie śladu niczego nie zmienia. */
+    fun near(now: Double): Int? = nearTrack.takeIf { now - nearAt < 60 }
+    private var nearTrack: Int? = null
+    private var nearAt = -1e9
+
     /** Najlepsze kółka: klucz z Ghost.key, czasy co 100 m. */
     var bests: Map<Int, DoubleArray> = emptyMap()
 
@@ -385,6 +390,10 @@ class PowerCoach(private val tracks: List<Track>) {
             track = t
             break
         }
+        if (track != null && on?.forward != null) {
+            nearTrack = track.index
+            nearAt = if (on.forward) now else -1e9
+        }
         // Znana trasa: nachylenie z profilu, bez opóźnienia czujnika.
         on?.grade?.let { onGrade(it, now) }
         spot = target(on, Pacing.factor(slope(now)))
@@ -401,7 +410,7 @@ class PowerCoach(private val tracks: List<Track>) {
         val done = if (track != null && on != null) loop(track, on, speed, now, epochMs) else null
         if (track == null) ghosts.values.forEach { it.abort() }
         if (done != null) return say(done, now)
-        if (arm(now)) return say(listOf("zaczynamy"), now)
+        if (arm(now)) return say(listOfNotNull("zaczynamy", if (goal.trial) Voice.lap(1, goal.laps) else null), now)
         return decide(place, on, speed, now)
     }
 
@@ -641,6 +650,20 @@ class PowerCoach(private val tracks: List<Track>) {
         }
     }
 
+    /** Próba wyścigu zaczyna się od nowa z każdą mocną jazdą: rozgrzewka i luźne kółka się nie liczą. */
+    private fun restart() {
+        counters.values.forEach { it.clear() }
+        finale = Finale.NONE
+        attack = null
+        warned = false
+        boost = 1.0
+        held = false
+        toFinish = 1e9
+        surges = 0
+        startOver = false
+        lastKmSaid = false
+    }
+
     /** Mocna jazda włącza trenera, dwie minuty luzu albo postój go wyciszają. Przy treningu na Karoo i w spokojny dzień czuwa cały czas. */
     private fun arm(now: Double): Boolean {
         if (finale == Finale.OVER) return false
@@ -655,6 +678,7 @@ class PowerCoach(private val tracks: List<Track>) {
             armedAt = now
             statusAt = now
             bias = 1.0
+            if (goal.trial) restart()
             return true
         }
         if (armed && (power.isEmpty() || now - powerAt > 60 || covered >= 117 && mean(120.0, now) < 0.66 * goal.target || now - movedAt > 20)) {
