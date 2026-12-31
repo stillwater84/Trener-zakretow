@@ -56,7 +56,7 @@ class KomTest {
     }
 
     @Test fun list() {
-        assertEquals(3, koms.size)
+        assertEquals(5, koms.size)
         assertTrue(Kom.version(text) > 0)
         assertEquals(2130.0, koms[0].line.length, 15.0)
         assertTrue(Kom.parse("# wersja 9\nzepsuty;wiersz\n").isEmpty())
