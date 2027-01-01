@@ -33,6 +33,8 @@ CLIPS = {"idealnie": "Idealnie!", "dobrze": "Dobrze.", "rowno": "Bez zmian.", "s
          "wolniej_o": "Wolniej o", "rowno_z_rekordem": "Równo z rekordem.",
          "zaczynamy": "Zaczynamy!", "tryb_zakrety": "Trener zakrętów.", "tryb_moc": "Trener mocy.", "tryb_kom": "Tryb kom.",
          "kom_odpoczywaj": "Zbliża się kom. Odpoczywaj.", "kom_rozpedzaj": "Sto metrów. Rozpędzaj!",
+        "kom_trasa_obok": "Uwaga! Trasa biegnie obok koma.", "kom_obok": "Jesteś obok segmentu!",
+        "kom_na_sladzie": "Wróciłeś na segment.", "kom_nie_zaliczy": "Koniec. Jechałeś obok segmentu.",
          "kom_start": "Start segmentu, jedź!", "kom_zdobyty": "Kom jest twój! Brawo!", "kom_zabraklo": "Koniec. Do koma zabrakło:",
          "kom_rowno": "Łeb w łeb z liderem.", "kp_daleko": "Masz ponad dwieście metrów przewagi.", "ks_daleko": "Strata ponad dwieście metrów.",
          "kom_wychodzisz": "Wychodzisz na prowadzenie!", "kom_wyprzedza": "Lider cię wyprzedza.",

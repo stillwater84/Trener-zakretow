@@ -202,6 +202,10 @@ class TrenerExtension : KarooExtension("trener", BuildConfig.VERSION_NAME) {
             speaker.say(
                 when (cue) {
                     KomCue.REST -> listOf("kom_odpoczywaj")
+                    KomCue.REST_BESIDE -> listOf("kom_trasa_obok")
+                    KomCue.BESIDE -> listOf("kom_obok")
+                    KomCue.BACK -> listOf("kom_na_sladzie")
+                    KomCue.MISSED -> listOf("kom_nie_zaliczy")
                     KomCue.GO -> listOf("kom_rozpedzaj")
                     KomCue.START -> listOf("kom_start")
                     KomCue.WON -> listOf("kom_zdobyty")
@@ -210,7 +214,8 @@ class TrenerExtension : KarooExtension("trener", BuildConfig.VERSION_NAME) {
                 fresh = true,
             )
         }
-        if (cues.isNotEmpty() || kom.view.phase != KomPhase.ON) return
+        // Obok segmentu żadna moc nie pomoże, więc doping czeka na powrót na ślad.
+        if (cues.isNotEmpty() || kom.view.phase != KomPhase.ON || kom.view.beside) return
         val clips = doping.onSecond(kom.view, now)
         if (clips.isEmpty()) return
         Log.i("Trener", "KOM: $clips ${kom.view.meters.toInt()} m, do mety ${kom.view.eta.toInt()} s, zapas ${doping.tank?.toInt()} J")
@@ -221,6 +226,8 @@ class TrenerExtension : KarooExtension("trener", BuildConfig.VERSION_NAME) {
         fun tones(vararg t: Pair<Int?, Int>) = t.map { PlayBeepPattern.Tone(it.first, it.second) }
         return when (cue) {
             KomCue.REST -> tones(1200 to 400, null to 150, 900 to 600)
+            KomCue.REST_BESIDE, KomCue.BESIDE, KomCue.MISSED -> tones(700 to 300, null to 100, 700 to 300, null to 100, 700 to 600)
+            KomCue.BACK -> tones(1500 to 150, 2000 to 200)
             KomCue.GO -> tones(2000 to 150, null to 80, 2000 to 150, null to 80, 2000 to 150, null to 80, 2600 to 500)
             KomCue.START -> tones(2600 to 700)
             KomCue.WON -> tones(1500 to 150, 1900 to 150, 2300 to 150, 2800 to 600)

@@ -137,14 +137,16 @@ data class KomView(
     val record: Double = 0.0,
     val watts: Int? = null,
     val elapsed: Double = 0.0,
+    /** Jedziesz obok śladu segmentu, więc Strava go nie zaliczy. Przed startem: trasa prowadzi obok. */
+    val beside: Boolean = false,
 )
 
 /** Zdarzenie warte dźwięku. */
-enum class KomCue { REST, GO, START, WON, LOST }
+enum class KomCue { REST, REST_BESIDE, GO, START, BESIDE, BACK, WON, LOST, MISSED }
 
 /** Prowadzi przez KOM-y: odległość do startu, rozpęd, wirtualny lider i wynik. */
 class KomCoach(private val koms: List<Kom>) {
-    private class Stop(val kom: Kom, val at: Double) {
+    private class Stop(val kom: Kom, val at: Double, val beside: Boolean = false) {
         var rested = false
         var warned = false
         var gone = false
@@ -156,6 +158,11 @@ class KomCoach(private val koms: List<Kom>) {
     private class Run(val kom: Kom, val stop: Stop?, val gate: Gate, var at: Double) {
         var lostSince: Double? = null
         var last = 0.0
+
+        /** Odległość od śladu, wygładzona, żeby pojedynczy błąd GPS nie robił alarmu. */
+        var off = 0.0
+        var beside = false
+        var besideFor = 0.0
 
         /** Prędkość z ostatnich kilkunastu sekund. Zaczyna od tempa lidera. */
         var pace = kom.line.length / kom.seconds
@@ -220,7 +227,20 @@ class KomCoach(private val koms: List<Kom>) {
         val end = line.place(kom.line.end, at + len * 0.8, at + len * 1.2 + 60)
         val middle = line.place(kom.line.spotAt(len / 2), at, at + len + 60)
         end != null && end.off < NEAR_M && end.at > at + len * 0.7 && middle != null && middle.off < NEAR_M
-    }.map { Stop(kom, it) }
+    }.map { Stop(kom, it, apart(line, kom, it)) }
+
+    /** Trasa idzie obok segmentu: na co najmniej BESIDE_LEN_M metrach z rzędu jest od jego śladu za daleko. */
+    private fun apart(line: Line, kom: Kom, from: Double): Boolean {
+        var run = 0.0
+        var at = 30.0
+        while (at < kom.line.length - 30) {
+            val off = line.place(kom.line.spotAt(at), from - 60, from + kom.line.length * 1.2 + 60)?.off ?: 1e9
+            run = if (off > BESIDE_M) run + 10 else 0.0
+            if (run >= BESIDE_LEN_M) return true
+            at += 10
+        }
+        return false
+    }
 
     fun onLocation(lat: Double, lng: Double, speed: Double, now: Double): List<KomCue> {
         val here = Spot(lat, lng)
@@ -271,11 +291,12 @@ class KomCoach(private val koms: List<Kom>) {
         for (stop in candidates()) {
             if (stop.gone && route == null) continue
             val gate = gates.getValue(stop.kom)
-            if (gate.meters > GATE_M || now - gate.at > 40) continue
+            val gateM = if (stop.beside) NEAR_M else GATE_M
+            if (gate.meters > gateM || now - gate.at > 40) continue
             // Ten sam segment może być na trasie kilka razy: liczy się tylko najbliższe miejsce.
             if (route != null && (stop.gone || position?.let { kotlin.math.abs(it - stop.at) > 250 } == true)) continue
             val place = stop.kom.line.place(here, -1.0, 150.0) ?: continue
-            if (place.off > GATE_M || place.at !in 8.0..150.0) continue
+            if (place.off > gateM || place.at !in 8.0..150.0) continue
             // Dopóki do startu się zbliżam, to jadę pod prąd.
             if (Line.meters(here, stop.kom.line.start) < gate.meters + 5) continue
             stop.gone = true
@@ -297,7 +318,8 @@ class KomCoach(private val koms: List<Kom>) {
                 r.gate.meters = 1e9
                 view = KomView(KomPhase.NONE)
             } else {
-                view = view.copy(meters = gap(r, now), elapsed = now - r.gate.at)
+                if (now - since > 5) beside(r, true, cues)
+                view = view.copy(meters = gap(r, now), elapsed = now - r.gate.at, beside = r.beside)
             }
             return
         }
@@ -306,18 +328,30 @@ class KomCoach(private val koms: List<Kom>) {
         if (place.at >= len || passed) {
             val crossed = if (r.finish.meters < 40) r.finish.at else now
             val seconds = crossed - r.gate.at - r.kom.seconds
-            view = KomView(KomPhase.DONE, r.kom.name, seconds / r.kom.seconds * len, 0.0, seconds)
-            cues += if (seconds < 0) KomCue.WON else KomCue.LOST
+            val missed = r.besideFor > maxOf(BESIDE_MAX_S, r.kom.seconds * 0.15)
+            view = KomView(KomPhase.DONE, r.kom.name, seconds / r.kom.seconds * len, 0.0, seconds, beside = missed)
+            cues += if (missed) KomCue.MISSED else if (seconds < 0) KomCue.WON else KomCue.LOST
             r.gate.meters = 1e9
             run = null
             doneAt = now
             return
         }
         val dt = now - r.last
-        if (dt > 0) r.pace += ((place.at - r.at) / dt - r.pace) * minOf(dt / PACE_S, 1.0)
+        if (dt > 0) {
+            r.pace += ((place.at - r.at) / dt - r.pace) * minOf(dt / PACE_S, 1.0)
+            r.off += (place.off - r.off) * minOf(dt / OFF_S, 1.0)
+            if (r.off > BESIDE_M) beside(r, true, cues) else if (r.off < BESIDE_M * 0.6) beside(r, false, cues)
+            if (r.beside) r.besideFor += dt
+        }
         r.at = place.at
         r.last = now
         show(r, now)
+    }
+
+    private fun beside(r: Run, now: Boolean, cues: MutableList<KomCue>) {
+        if (r.beside == now) return
+        r.beside = now
+        cues += if (now) KomCue.BESIDE else KomCue.BACK
     }
 
     /** Ile metrów przede mną jest lider. Jedzie równo, bo Strava podaje tylko jego czas na mecie. */
@@ -325,7 +359,7 @@ class KomCoach(private val koms: List<Kom>) {
 
     private fun show(r: Run, now: Double) {
         val left = r.kom.line.length - r.at
-        view = KomView(KomPhase.ON, r.kom.name, gap(r, now), left, eta = left / speed(r, now), record = r.kom.seconds, elapsed = now - r.gate.at)
+        view = KomView(KomPhase.ON, r.kom.name, gap(r, now), left, eta = left / speed(r, now), record = r.kom.seconds, elapsed = now - r.gate.at, beside = r.beside)
     }
 
     /** Tempo na resztę segmentu: pół na pół średnia od startu i ostatnie sekundy. Na początku liczy się głównie tempo lidera. */
@@ -362,9 +396,9 @@ class KomCoach(private val koms: List<Kom>) {
         if (now - doneAt < SHOW_S && phase != KomPhase.GO) return
         if (phase == KomPhase.REST && !stop.rested) {
             stop.rested = true
-            cues += KomCue.REST
+            cues += if (stop.beside) KomCue.REST_BESIDE else KomCue.REST
         }
-        view = KomView(phase, stop.kom.name, meters, record = stop.kom.seconds, watts = stop.kom.watts)
+        view = KomView(phase, stop.kom.name, meters, record = stop.kom.seconds, watts = stop.kom.watts, beside = stop.beside)
     }
 
     companion object {
@@ -372,8 +406,18 @@ class KomCoach(private val koms: List<Kom>) {
         const val GO_M = 100.0
         const val SHOW_S = 25.0
         private const val PACE_S = 15.0
-        private const val NEAR_M = 45.0
+        /** Szerzej niż bramka startu: trasę biegnącą równolegle do segmentu też trzeba zauważyć i przed nią ostrzec. */
+        private const val NEAR_M = 80.0
         private const val OFF_M = 60.0
         private const val GATE_M = 40.0
+
+        /**
+         * Od tylu metrów od śladu segmentu Strava może nie zaliczyć przejazdu. Próg z jazdy 1.01.2027:
+         * na zaliczonym segmencie średnia z 20 s wynosiła do 6 m, na niezaliczonym (droga obok singla) od 23 do 46 m.
+         */
+        const val BESIDE_M = 15.0
+        private const val BESIDE_LEN_M = 80.0
+        private const val BESIDE_MAX_S = 15.0
+        private const val OFF_S = 8.0
     }
 }

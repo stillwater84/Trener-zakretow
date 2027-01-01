@@ -329,16 +329,17 @@ class KomTile(extension: String) : Tile(extension, "kom") {
         fun face(v: KomView?): Face = when (v?.phase) {
             null, KomPhase.NONE -> Face("–", "brak KOM-u przed Tobą", Paints.IDLE, tag = "KOM")
             KomPhase.FAR -> before(v, Paints.IDLE)
-            KomPhase.REST -> before(v, Paints.GREEN)
+            KomPhase.REST -> before(v, if (v.beside) Paints.RED else Paints.GREEN)
             // Czerwony kafelek i sygnał mówią „rozpędzaj”, więc całe miejsce dostają metry.
             KomPhase.GO -> Face("${v.meters.roundToInt()} m", "", Paints.RED)
-            KomPhase.ON -> {
+            KomPhase.ON -> if (v.beside) Face("OBOK", "nie liczy się", Paints.RED) else {
                 val lead = -v.meters.roundToInt()
                 val gap = if (lead >= 0) Half("", "$lead", Paints.GREEN, unit = " m") else Half("", "−${-lead}", Paints.RED, unit = " m")
                 Face("", "", Paints.IDLE, halves = gap to Half("meta", "${v.eta.roundToInt()}", Paints.IDLE, unit = " s"))
             }
             KomPhase.DONE ->
-                if (v.seconds < 0) Face("", "", Paints.GREEN, halves = Half("", "KOM!", Paints.GREEN) to Half("", signed(v.seconds), Paints.GREEN, unit = " s"))
+                if (v.beside) Face("OBOK", "Strava nie zaliczy", Paints.GREY)
+                else if (v.seconds < 0) Face("", "", Paints.GREEN, halves = Half("", "KOM!", Paints.GREEN) to Half("", signed(v.seconds), Paints.GREEN, unit = " s"))
                 else Face("${signed(v.seconds)} s", "", Paints.GREY)
         }
 

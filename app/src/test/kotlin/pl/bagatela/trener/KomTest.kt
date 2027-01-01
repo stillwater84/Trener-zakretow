@@ -113,4 +113,33 @@ class KomTest {
         assertTrue(quiet.onLocation(kom.line.start.lat, kom.line.start.lng, 7.0, 0.0).isEmpty())
         assertEquals(KomPhase.NONE, quiet.view.phase)
     }
+
+    /** Jazda z 1.01.2027: droga biegnie ok. 30 m od singla, po którym idzie segment, i Strava przejazdu nie zaliczyła. */
+    @Test fun noticesRoadBesideSegment() {
+        val rows = File("src/test/resources/obok.csv").readLines()
+        val kom = Kom.parse(rows[0]).single()
+        val road = rows[1].split(" ").map { p -> p.split(",").let { Spot(it[0].toDouble(), it[1].toDouble()) } }
+        val coach = KomCoach(listOf(kom)).also { it.navigate(encode(listOf(Spot(51.6568, 18.03)) + road)); it.startRide() }
+        val cues = ArrayList<Pair<KomCue, Double>>()
+        cues += coach.onLocation(51.6568, 17.99, 8.0, 5000.0).map { it to 5000.0 }
+        assertEquals(listOf(KomCue.REST_BESIDE), cues.map { it.first })
+        for (row in rows.drop(2)) {
+            val (t, lat, lng) = row.split(",").map { it.toDouble() }
+            cues += coach.onLocation(lat, lng, 8.0, t).map { it to t }
+        }
+        val started = cues.single { it.first == KomCue.START }.second
+        assertTrue("$cues", cues.single { it.first == KomCue.BESIDE }.second - started in 1.0..20.0)
+        assertEquals(KomCue.MISSED, cues.last().first)
+        assertTrue(cues.none { it.first == KomCue.BACK })
+    }
+
+    /** Trasa po śladzie, ale z przesunięciem typowym dla mapy (8 m), nie budzi alarmu. */
+    @Test fun toleratesMapError() {
+        for (kom in koms) {
+            val spots = (0..200).map { kom.line.spotAt(kom.line.length * it / 200) }.map { Spot(it.lat + 0.00005, it.lng + 0.00008) }
+            val s = spots.first()
+            val coach = KomCoach(listOf(kom)).also { it.navigate(encode(listOf(Spot(s.lat - 0.04, s.lng)) + spots)); it.startRide() }
+            assertEquals(listOf(KomCue.REST), coach.onLocation(s.lat - 0.03, s.lng, 8.0, 0.0))
+        }
+    }
 }

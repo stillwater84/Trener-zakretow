@@ -80,6 +80,7 @@ class PodgladTest {
             "kom_rozpedzaj" to KomTile.face(KomView(KomPhase.GO, "Młynów – Gutów", 97.0)),
             "kom_prowadzisz" to KomTile.face(KomView(KomPhase.ON, "XC → Trąba", -20.0, 640.0, eta = 82.0)),
             "kom_gonisz" to KomTile.face(KomView(KomPhase.ON, "XC → Trąba", 120.0, 1240.0, eta = 158.0)),
+            "kom_obok" to KomTile.face(KomView(KomPhase.ON, "XC → Trąba", -20.0, 640.0, eta = 82.0, beside = true)),
             "kom_zdobyty" to KomTile.face(KomView(KomPhase.DONE, "XC → Trąba", -30.0, 0.0, -3.2)),
             "kom_zabraklo" to KomTile.face(KomView(KomPhase.DONE, "XC → Trąba", 30.0, 0.0, 4.1)),
             "minuty_ok" to MinutesTile.face(75.0, 300, false),
