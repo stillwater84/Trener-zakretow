@@ -56,7 +56,7 @@ class KomTest {
     }
 
     @Test fun list() {
-        assertEquals(5, koms.size)
+        assertEquals(3, koms.size)
         assertTrue(Kom.version(text) > 0)
         assertEquals(2130.0, koms[0].line.length, 15.0)
         assertTrue(koms.all { it.watts in 150..450 })

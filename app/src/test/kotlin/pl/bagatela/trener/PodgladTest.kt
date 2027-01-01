@@ -91,7 +91,7 @@ class PodgladTest {
             "warunki_cofnij" to ConditionTile.face(Condition.MUD, true, true),
         )
         for ((name, face) in faces) {
-            for ((w, h) in listOf(480 to 160, 240 to 160, 240 to 100)) {
+            for ((w, h) in listOf(480 to 160, 480 to 130, 240 to 160, 240 to 100)) {
                 save(Tile.render(context, face, w, h).apply(context, FrameLayout(context)), w, h, "kafelek_${name}_${w}x$h")
             }
         }

@@ -9,7 +9,11 @@ import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.RelativeSizeSpan
 import android.util.TypedValue
+import android.view.View
 import android.widget.RemoteViews
 import io.hammerhead.karooext.extension.DataTypeImpl
 import io.hammerhead.karooext.internal.Emitter
@@ -24,7 +28,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** Połówka kafelka z jedną wielką liczbą. */
-data class Half(val label: String, val number: String, val background: Int, val ink: Int = Color.WHITE)
+data class Half(val label: String, val number: String, val background: Int, val ink: Int = Color.WHITE, val unit: String = "")
 
 /** To, co widać na kafelku w danej chwili. */
 data class Face(
@@ -37,6 +41,8 @@ data class Face(
     val tag: String = "",
     /** Kafelek podzielony na pół zamiast napisu: lewa i prawa strona z własnym kolorem. */
     val halves: Pair<Half, Half>? = null,
+    /** Trzecia liczba, gdy kafelek jest dość szeroki. */
+    val third: Half? = null,
 )
 
 object Paints {
@@ -96,14 +102,19 @@ abstract class Tile(extension: String, typeId: String) : DataTypeImpl(extension,
 
     companion object {
         const val BLINK_MS = 4000L
+        private const val UNIT = 0.5f
 
         fun render(context: Context, face: Face, width: Int, height: Int): RemoteViews {
-            face.halves?.let { return split(context, it, width, height) }
+            face.halves?.let { h ->
+                if (face.third != null && width >= height * 2.4) return three(context, listOf(h.first, h.second, face.third), width, height)
+                return split(context, h, width, height)
+            }
             val views = RemoteViews(context.packageName, if (face.blink) R.layout.kafelek_miga else R.layout.kafelek)
             views.setInt(R.id.tlo, "setBackgroundColor", face.background)
             val scale = if (face.tag.isEmpty()) 1f else 0.9f
-            line(views, R.id.glowny, face.main, face.ink, height * 0.46f * scale, width * 0.92f, Typeface.DEFAULT_BOLD)
-            line(views, R.id.opis, face.sub, face.ink, height * 0.23f * scale, width * 0.92f, Typeface.DEFAULT)
+            line(views, R.id.glowny, face.main, face.ink, height * (if (face.sub.isEmpty()) 0.86f else 0.56f) * scale, width * 0.94f, Typeface.DEFAULT_BOLD)
+            line(views, R.id.opis, face.sub, face.ink, height * 0.28f * scale, width * 0.94f, Typeface.DEFAULT_BOLD)
+            views.setViewVisibility(R.id.opis, if (face.sub.isEmpty()) View.GONE else View.VISIBLE)
             // Na niskim kafelku długi znak wchodziłby na polecenie.
             val tag = if (height < 130 && face.tag.length > 7) "" else face.tag
             line(views, R.id.znak, tag, face.ink, maxOf(height * 0.13f, 17f), width * 0.5f, Typeface.DEFAULT_BOLD)
@@ -114,17 +125,35 @@ abstract class Tile(extension: String, typeId: String) : DataTypeImpl(extension,
             val views = RemoteViews(context.packageName, R.layout.kafelek_dwa)
             fun fill(half: Half, back: Int, label: Int, number: Int) {
                 views.setInt(back, "setBackgroundColor", half.background)
-                line(views, label, half.label, half.ink, maxOf(height * 0.13f, 15f), width * 0.44f, Typeface.DEFAULT_BOLD)
-                line(views, number, half.number, half.ink, height * 0.66f, width * 0.45f, Typeface.DEFAULT_BOLD)
+                line(views, label, half.label, half.ink, maxOf(height * 0.17f, 17f), width * 0.44f, Typeface.DEFAULT_BOLD)
+                line(views, number, half.number, half.ink, height * if (half.label.isEmpty()) 0.84f else 0.76f, width * 0.47f, Typeface.DEFAULT_BOLD, half.unit)
             }
             fill(halves.first, R.id.lewa, R.id.lewa_opis, R.id.lewa_liczba)
             fill(halves.second, R.id.prawa, R.id.prawa_opis, R.id.prawa_liczba)
             return views
         }
 
-        private fun line(views: RemoteViews, id: Int, text: String, ink: Int, tall: Float, wide: Float, font: Typeface) {
-            val at100 = Paint().apply { typeface = font; textSize = 100f }.measureText(text)
+        /** Trzy liczby obok siebie, każda tak wielka, jak pozwala jej szerokość. */
+        private fun three(context: Context, parts: List<Half>, width: Int, height: Int): RemoteViews {
+            val views = RemoteViews(context.packageName, R.layout.kafelek_trzy)
+            views.setInt(R.id.tlo, "setBackgroundColor", parts[0].background)
+            val labels = listOf(R.id.pierwsza_opis, R.id.druga_opis, R.id.trzecia_opis)
+            val numbers = listOf(R.id.pierwsza_liczba, R.id.druga_liczba, R.id.trzecia_liczba)
+            for ((i, p) in parts.withIndex()) {
+                line(views, labels[i], p.label, p.ink, maxOf(height * 0.17f, 17f), width * 0.31f, Typeface.DEFAULT_BOLD)
+                line(views, numbers[i], p.number, p.ink, height * 0.76f, width * 0.315f, Typeface.DEFAULT_BOLD)
+            }
+            return views
+        }
+
+        /** Jednostka jest o połowę mniejsza, żeby miejsce szło na cyfry. */
+        private fun line(views: RemoteViews, id: Int, number: String, ink: Int, tall: Float, wide: Float, font: Typeface, unit: String = "") {
+            val paint = Paint().apply { typeface = font; textSize = 100f }
+            val at100 = paint.measureText(number) + paint.measureText(unit) * UNIT
             val size = if (at100 > 0) minOf(tall, wide / at100 * 100) else tall
+            val text: CharSequence = if (unit.isEmpty()) number else SpannableString(number + unit).apply {
+                setSpan(RelativeSizeSpan(UNIT), number.length, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
             views.setTextViewText(id, text)
             views.setTextColor(id, ink)
             views.setTextViewTextSize(id, TypedValue.COMPLEX_UNIT_PX, size)
@@ -299,24 +328,27 @@ class KomTile(extension: String) : Tile(extension, "kom") {
     companion object {
         fun face(v: KomView?): Face = when (v?.phase) {
             null, KomPhase.NONE -> Face("–", "brak KOM-u przed Tobą", Paints.IDLE, tag = "KOM")
-            KomPhase.FAR -> Face(distance(v.meters), v.name, Paints.IDLE, tag = "KOM")
-            KomPhase.REST -> Face(distance(v.meters), goal(v), Paints.GREEN, tag = "KOM")
-            KomPhase.GO -> Face(distance(v.meters), "rozpędzaj!", Paints.RED, tag = "KOM")
+            KomPhase.FAR -> before(v, Paints.IDLE)
+            KomPhase.REST -> before(v, Paints.GREEN)
+            // Czerwony kafelek i sygnał mówią „rozpędzaj”, więc całe miejsce dostają metry.
+            KomPhase.GO -> Face("${v.meters.roundToInt()} m", "", Paints.RED)
             KomPhase.ON -> {
                 val lead = -v.meters.roundToInt()
-                val gap = if (lead >= 0) Half("", "$lead m", Paints.GREEN) else Half("", "−${-lead} m", Paints.RED)
-                Face("", "", Paints.IDLE, halves = gap to Half("meta", "${v.eta.roundToInt()} s", Paints.IDLE))
+                val gap = if (lead >= 0) Half("", "$lead", Paints.GREEN, unit = " m") else Half("", "−${-lead}", Paints.RED, unit = " m")
+                Face("", "", Paints.IDLE, halves = gap to Half("meta", "${v.eta.roundToInt()}", Paints.IDLE, unit = " s"))
             }
             KomPhase.DONE ->
-                if (v.seconds < 0) Face("KOM!", "${signed(v.seconds)} s · ${v.name}", Paints.GREEN, tag = "KOM")
-                else Face("${signed(v.seconds)} s", "do KOM-u · ${v.name}", Paints.GREY, tag = "KOM")
+                if (v.seconds < 0) Face("", "", Paints.GREEN, halves = Half("", "KOM!", Paints.GREEN) to Half("", signed(v.seconds), Paints.GREEN, unit = " s"))
+                else Face("${signed(v.seconds)} s", "", Paints.GREY)
         }
 
-        /** Cel na 5 km przed startem: moc i czas rekordu. */
-        private fun goal(v: KomView): String = when {
-            v.record <= 0 -> "odpoczywaj"
-            v.watts == null -> "rekord ${clock(v.record.roundToInt())}"
-            else -> "${v.watts} W · ${clock(v.record.roundToInt())}"
+        /** Przed startem: ile zostało, ile watów trzeba i przez jaki czas. Na wąskim kafelku bez czasu. */
+        private fun before(v: KomView, back: Int): Face {
+            val far = v.meters >= 1000
+            val way = Half(if (far) "KOM ZA KM" else "KOM ZA M", distance(v.meters).substringBefore(' '), back)
+            val time = Half("REKORD", if (v.record > 0) clock(v.record.roundToInt()) else "–", back)
+            if (v.watts == null) return Face("", "", back, halves = way to time)
+            return Face("", "", back, halves = way to Half("WATY", "${v.watts}", back), third = time)
         }
 
         /** Z daleka w kilometrach, a od kilometra w metrach. */

@@ -242,6 +242,9 @@ class PowerCoach(private val tracks: List<Track>) {
         private set
     private var biasAt = -1e9
     private var deepSince: Double? = null
+
+    /** Ostatnie sekundy, w których było gdzie cisnąć: czas, moc, cel. Bez zakrętów, zjazdów i hamowania. */
+    private val duty = ArrayDeque<DoubleArray>()
     private var lowSince: Double? = null
     private var highSince: Double? = null
     private var pushes = 0
@@ -326,6 +329,12 @@ class PowerCoach(private val tracks: List<Track>) {
 
     private fun mean(seconds: Double, now: Double) = mean(power, seconds, now) ?: 0.0
 
+    /** Moc z ostatnich kilkunastu sekund wyraźnie poniżej celu, choć pojedyncze odczyty skaczą. Łapie szare migające po 2-3 s. */
+    private fun lagging(now: Double): Boolean {
+        while (duty.isNotEmpty() && now - duty.first()[0] > DUTY_S) duty.removeFirst()
+        return duty.size >= 8 && duty.sumOf { it[1] } < LAGGING * duty.sumOf { it[2] }
+    }
+
     private fun clearLapse() {
         deepSince = null
         lowSince = null
@@ -366,7 +375,7 @@ class PowerCoach(private val tracks: List<Track>) {
         longSince = null
         surgeSince = null
         clearLapse()
-        listOf(headings, aims, power, hearts, speeds).forEach { it.clear() }
+        listOf(headings, aims, power, hearts, speeds, duty).forEach { it.clear() }
         lap.clear()
         ghosts.values.forEach { it.abort() }
     }
@@ -853,9 +862,11 @@ class PowerCoach(private val tracks: List<Track>) {
         val towed = speed * 3.6 > 1.2 * Pacing.speed(slope(now)) && p >= 0.5 * aim
         val excused = low == null || downhill(now) || now < brakingUntil || speed > FAST_MPS || goal.kind == Goal.Kind.HARD && towed ||
             pulse == Pulse.LIMIT || !canPush(now) || tired && goal.kind == Goal.Kind.HARD
-        val weak = !excused && p < low!!
+        if (!excused) duty.addLast(doubleArrayOf(now, watts, spot))
+        val lagging = sharp && !excused && lagging(now)
+        val weak = !excused && (p < low!! || lagging)
         // Ostatni odczyt już w celu: noga wróciła sama, nie ma o czym mówić.
-        val back = watts >= 0.95 * aim
+        val back = watts >= 0.95 * aim || p >= 0.92 * aim
         if (!weak) {
             lowSince = null
             deepSince = null
@@ -867,18 +878,17 @@ class PowerCoach(private val tracks: List<Track>) {
         deepSince = if (p < DEEP * aim) deepSince ?: now else null
         // Noga stanęła: sekunda. Wyraźny spadek: dwie.
         val deep = sharp && deepSince.let { it != null && now - it >= if (p < STOPPED * aim) 1 else 2 }
-        val mild = now - lowSince!! >= if (sharp) 4 else 5
+        val mild = lagging || now - lowSince!! >= if (sharp) 3 else 5
         advice = if (deep || mild) Advice.PUSH else Advice.HOLD
         if (!deep && !mild || back || now < mutedUntil) return null
         // Tuż przed zakrętem dokładanie nie ma sensu.
         if (place.toEnd != null && place.toEnd < speed * 2.5) return null
-        // W środku wyścigu ważniejsza równa jazda niż kilka watów: drobny spadek przy pracującym sercu zostawiam.
-        val steady = goal.race && finale == Finale.NONE
-        if (steady && !deep && mean(hearts, 30.0, now)!! >= goal.heartLow * rider.lthr) return null
-        val gap = if (!sharp) 30.0 else if (pushes < 3 && !steady) 10.0 else 20.0
+        // 1.01.2027: w wyścigu drobne spadki zostawały bez uwagi i jedno kółko kosztowało przez to pół minuty.
+        val gap = if (!sharp) 30.0 else if (pushes >= 4) 20.0 else if (deep) 10.0 else 15.0
         if (free < 1 || now - pushedAt < gap) return null
         pushedAt = now
         pushes++
+        duty.clear()
         cue = null
         if (finale != Finale.NONE && pushes >= 4) {
             // Na finiszu nie dokłada, bo nie ma z czego: ciszej i cel odrobinę niżej.
@@ -958,6 +968,10 @@ class PowerCoach(private val tracks: List<Track>) {
         /** Poniżej tej części celu to już nie wahanie, tylko odpuszczenie. */
         const val DEEP = 0.70
         const val STOPPED = 0.45
+
+        /** Poniżej tej części celu średnio przez DUTY_S to strata czasu, a nie wahanie. */
+        const val LAGGING = 0.91
+        const val DUTY_S = 15.0
         const val LOWEST = 0.94
         const val START_S = 150.0
 

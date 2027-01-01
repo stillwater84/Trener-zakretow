@@ -109,6 +109,16 @@ class MocTest {
         assertEquals(setOf("zaczynamy", "start_za_nami"), ride(racing, 600, bpm = 172.0) { 268.0 }.toSet())
     }
 
+    /** 1.01.2027: ćwierć kółka na szaro przy tętnie 167, a trener milczał. W wyścigu też ma popędzać, gdy serce ma zapas. */
+    @Test fun raceSpeaksWhenTileIsGrey() {
+        val said = ride(racing, 300, bpm = 167.0) { if (it < 180) 268.0 else 215.0 }
+        assertTrue(said.toString(), said.count { it in calls } >= 4)
+        // Moc skacze, szare miga po 2 s, a średnia leży 15% poniżej celu.
+        val jumpy = ride(racing, 300, bpm = 167.0) { if (it < 180) 268.0 else if (it % 5 < 2) 265.0 else 205.0 }
+        assertTrue(jumpy.toString(), jumpy.any { it in calls })
+        assertTrue(ride(racing, 300, bpm = 178.0) { if (it < 180) 268.0 else 215.0 }.none { it in calls })
+    }
+
     @Test fun pushesAndEases() {
         assertTrue("mocniej" in ride(hard) { if (it < 40) 280.0 else 220.0 })
         assertTrue("lzej" in ride(hard) { if (it < 40) 280.0 else 380.0 })
