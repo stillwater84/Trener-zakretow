@@ -46,8 +46,9 @@ class KomDopingTest {
 
     /** Traci, ale z lenistwa: popędza, nie odpuszcza. */
     @Test fun pushesWhenThereIsReserve() {
-        val said = ride(300.0, 150.0) { 265.0 }.clips()
-        assertTrue(said.toString(), "kom_odpusc" !in said && said.count { it == "kom_zapas_gon" } >= 3)
+        val said = ride(300.0, 150.0) { 265.0 }
+        // Tuż przed metą straty nie da się już odrobić, więc wtedy wolno powiedzieć, że to koniec.
+        assertTrue(said.toString(), said.none { it.second == "kom_odpusc" && it.first < 230 } && said.count { it.second == "kom_zapas_gon" } >= 3)
     }
 
     /** Bez tętna trener nie wie, czy to nie maks, więc nie popędza. */

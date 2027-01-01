@@ -127,7 +127,7 @@ class KomDoping {
         turn++
         // Na zmianę: metry z radą i sam doping.
         if (turn % 2 == 1) return say(listOf(distance(v.meters)) + advice(v, v.meters <= 0, hot, over, spare, margin, melting), now)
-        return say(listOf(cheer(v.meters <= 0 && !melting, (hot || over) && v.eta > CALM_S, spare)), now)
+        return say(listOf(cheer(v.meters <= 0, melting, (hot || over) && v.eta > CALM_S, spare)), now)
     }
 
     /** Czy jest jeszcze o co walczyć. Zwraca nagrania, gdy zdanie się zmienia. */
@@ -183,9 +183,10 @@ class KomDoping {
         },
     )
 
-    private fun cheer(lead: Boolean, strained: Boolean, spare: Boolean): String = next(
+    private fun cheer(lead: Boolean, melting: Boolean, strained: Boolean, spare: Boolean): String = next(
         when {
-            spare && !lead -> PUSH
+            spare && (!lead || melting) -> PUSH
+            melting -> DEFEND
             strained && lead -> CALM
             lead -> PRAISE
             else -> FIGHT
@@ -220,6 +221,7 @@ class KomDoping {
         val PUSH = listOf("docisnij", "cisnij", "ogien", "zapas_cisnij")
         val PRAISE = listOf("noga_podaje", "pieknie", "o_to_chodzi", "mocny")
         val FIGHT = listOf("walcz", "nie_odpuszczaj", "kom_gon", "mocny")
+        val DEFEND = listOf("nie_odpuszczaj", "walcz", "mocny")
         val CALM = listOf("rowniej", "kom_oddychaj")
 
         /** Metry co 5, a od 100 co 10. meters jak na segmencie: minus to przewaga. */
