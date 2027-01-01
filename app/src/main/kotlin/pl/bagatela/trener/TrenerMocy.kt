@@ -780,7 +780,7 @@ class PowerCoach(private val tracks: List<Track>) {
             blindSaid = true
             return say(listOf("brak_tetna"), now)
         }
-        if (sharp && surgeSince.let { it != null && now - it >= SURGE_S + 1 } && now - yankAt >= 15) {
+        if (sharp && surgeSince.let { it != null && now - it >= SURGE_S + 1 } && now - yankAt >= 30) {
             advice = Advice.EASE
             if (free >= 0.7) {
                 yankAt = now
