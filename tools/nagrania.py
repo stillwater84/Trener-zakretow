@@ -36,11 +36,11 @@ CLIPS = {"idealnie": "Idealnie!", "dobrze": "Dobrze.", "rowno": "Bez zmian.", "s
          "kom_start": "Start segmentu, jedź!", "kom_zdobyty": "Kom jest twój! Brawo!", "kom_zabraklo": "Koniec. Do koma zabrakło:",
          "kom_rowno": "Łeb w łeb z liderem.", "kp_daleko": "Masz ponad dwieście metrów przewagi.", "ks_daleko": "Strata ponad dwieście metrów.",
          "kom_wychodzisz": "Wychodzisz na prowadzenie!", "kom_wyprzedza": "Lider cię wyprzedza.",
-         "kom_zapas": "Masz zapas mocy, dołóż.", "kom_zapas_spokoj": "Masz zapas. Jedź równo.",
-         "kom_przystopuj": "Delikatnie przystopuj, nie spal się.", "kom_nie_spal": "Jedziesz ponad stan. Trochę lżej.",
-         "kom_zapas_gon": "Masz zapas mocy, goń!", "kom_do_odrobienia": "Do odrobienia. Trzymaj moc.",
-         "kom_rowno_odrobisz": "Trochę równiej, odrobisz to.", "kom_gon": "Goń go!", "kom_oddychaj": "Oddychaj, kręć równo.",
-         "kom_dowiez": "Dowieź to, kom jest blisko!", "kom_odpusc": "Tym razem bez szans. Odpuść, oszczędzaj nogi.",
+         
+         "kom_przystopuj": "Delikatnie przystopuj, nie spal się.", 
+         "kom_zapas_gon": "Masz zapas mocy, goń!", 
+         "kom_rowno_odrobisz": "Trochę równiej, odrobisz to.", 
+         "kom_odpusc": "Bez szans. Odpuść, szkoda nóg.",
          "kom_topnieje": "Przewaga topnieje, trzymaj!", "kom_topnieje_dodaj": "Przewaga topnieje, dołóż!",
          "kom_wracasz": "Wracasz do gry! Prowadzisz!",
          "trener_wlaczony": "Trener włączony.", "trener_wylaczony": "Trener wyłączony.",
@@ -133,6 +133,7 @@ say = espeak() if sys.argv[1] == "espeak" else piper(sys.argv[1])
 OUT.mkdir(parents=True, exist_ok=True)
 with tempfile.TemporaryDirectory() as tmp:
     made = {}
+    bad = []
     for name, text in CLIPS.items():
         path = Path(tmp) / f"{name}.wav"
         with wave.open(str(path), "wb") as wav:
@@ -140,8 +141,10 @@ with tempfile.TemporaryDirectory() as tmp:
         with wave.open(str(path)) as wav:
             length = wav.getnframes() / wav.getframerate()
         if not 0.2 < length < 4:
-            sys.exit(f"Złe nagranie {name}: {length:.2f} s")
+            bad.append(f"{name}: {length:.2f} s")
         made[name] = path
+    if bad:
+        sys.exit("Złe nagrania: " + ", ".join(bad))
     for name, path in made.items():
         # Przycięcie ciszy, wyrównana głośność i krótki początek, żeby Bluetooth nie zjadł pierwszej głoski.
         filters = ("silenceremove=1:0:-45dB,areverse,silenceremove=1:0:-45dB,areverse,"

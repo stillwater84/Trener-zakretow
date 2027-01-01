@@ -16,7 +16,7 @@ Dodatek do Hammerhead Karoo 3. Po każdym znanym zakręcie mówi w słuchawkach 
 - **100 m przed startem:** dźwięk i czerwony. Rozpędzaj.
 - **Na segmencie, po lewej:** `20 m` i zielony: prowadzisz o 20 m. `−20 m` i czerwony: tyle tracisz.
 - **Na segmencie, po prawej:** `meta` i szacowane sekundy do końca, liczone z Twojego tempa.
-- **Doping na segmencie:** co ok. 11 s. Mówi metry przewagi albo straty i radę: dołóż, trzymaj, przystopuj. Popędza tylko wtedy, gdy moc i tętno mają zapas.
+- **Głos na segmencie:** gdy jest dobrze, trener milczy. Odzywa się, gdy jedziesz za słabo mimo zapasu, za mocno, zmienia się prowadzenie albo przewaga topnieje. Prowadzącemu podaje same metry: co 11 s, gdy przewaga jest krucha, co 30 s, gdy bezpieczna.
 - **Bez szans:** gdy dajesz maksa, strata rośnie, a na rekord trzeba by mocy, której już nie masz, mówi „Odpuść” i milknie. Ocenia najwcześniej po 45 s i ćwiartce segmentu.
 - **Na mecie:** wynik w sekundach. Czas liczy się od najbliższego minięcia startu do najbliższego minięcia mety.
 - **Lider jedzie równo**, bo Strava podaje tylko jego czas. Na płaskim to dobre przybliżenie, na pofałdowanym gorsze.

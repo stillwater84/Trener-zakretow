@@ -103,6 +103,12 @@ class MocTest {
         assertEquals("zaczynamy", ride(hard) { 280.0 }.first())
     }
 
+    /** Moc i tętno w celu: trener milczy, na treningu i w wyścigu. */
+    @Test fun silentWhenAllIsWell() {
+        assertEquals(listOf("zaczynamy"), ride(hard, 300, bpm = 168.0) { 275.0 })
+        assertEquals(setOf("zaczynamy", "start_za_nami"), ride(racing, 600, bpm = 172.0) { 268.0 }.toSet())
+    }
+
     @Test fun pushesAndEases() {
         assertTrue("mocniej" in ride(hard) { if (it < 40) 280.0 else 220.0 })
         assertTrue("lzej" in ride(hard) { if (it < 40) 280.0 else 380.0 })

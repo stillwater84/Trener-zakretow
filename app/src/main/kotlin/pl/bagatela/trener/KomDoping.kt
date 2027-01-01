@@ -4,8 +4,8 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 
 /**
- * Doping na KOM-ie. Co kilka sekund mówi, ile metrów prowadzisz albo tracisz, i co z tym zrobić. Popędza tylko wtedy,
- * gdy bilans sił i tętno pokazują zapas, hamuje, gdy jedziesz ponad stan, a gdy nie ma szans, każe odpuścić.
+ * Trener na KOM-ie. Zasada: gdy jest dobrze, milczy. Odzywa się, gdy jest coś do zrobienia: za słabo mimo zapasu sił
+ * i tętna, za mocno, zmiana prowadzenia, topniejąca przewaga albo brak szans. Prowadzącemu podaje same metry.
  */
 class KomDoping {
     private val power = ArrayDeque<DoubleArray>()
@@ -25,11 +25,12 @@ class KomDoping {
     private var hopelessSince: Double? = null
     private var hopeSince: Double? = null
     private var spokeAt = -1e9
-    private var turn = 0
+    private var fault: Fault? = null
+    private var faultSince = -1e9
+    private var told = false
     private var ahead: Boolean? = null
     private var fast = false
-    private var sprint = 0
-    private val used = HashMap<List<String>, Int>()
+    private var sprint = false
 
     fun startRide() {
         tank = null
@@ -45,10 +46,11 @@ class KomDoping {
         hopeSince = null
         gaps.clear()
         spokeAt = now
-        turn = 0
+        fault = null
+        told = false
         ahead = null
         fast = false
-        sprint = 0
+        sprint = false
     }
 
     fun onHeart(bpm: Double?, now: Double) {
@@ -85,49 +87,89 @@ class KomDoping {
         val watts = mean(10.0, now)
         val effort = mean(30.0, now)
         val bpm = heart.takeIf { now - heartAt < 8 }
-        val hot = bpm != null && bpm >= rider.lthr * HOT
+        // Kto już zwolnił do progu, temu nie trzeba tego powtarzać, choć tętno spada z opóźnieniem.
+        val hot = bpm != null && bpm >= rider.lthr * HOT && (watts == null || watts > rider.ftp)
         val over = watts != null && watts > limit * 1.08
         // Bez odczytu mocy i tętna nie popędzam, bo nie wiem, czy to nie jest już maks.
         val spare = watts != null && bpm != null && watts < limit * 0.92 && bpm < rider.lthr
         val margin = v.record - v.elapsed - v.eta
-        val melting = v.meters < 0 && now - gaps.first()[0] > 15 && v.meters > gaps.first()[1] + 4
 
         judge(v, effort, limit, hot, now)?.let { return say(it, now) }
         if (given) return emptyList()
 
-        // Finisz: jedna zapowiedź i jeden doping. Przy pewnej wygranej nie każę się zabijać.
-        if (v.eta <= 20 && sprint == 0) {
-            sprint = 1
-            return say(listOf(if (margin > SAFE_S) "kom_dowiez" else "wszystko"), now)
+        // Finisz: tylko wtedy, gdy wynik jest jeszcze otwarty.
+        if (v.eta <= 20) {
+            if (sprint || margin > SAFE_S) return emptyList()
+            sprint = true
+            return say(listOf("wszystko"), now)
         }
-        if (v.eta <= 9 && sprint == 1 && now - spokeAt >= 5) {
-            sprint = 2
-            return say(listOf("dawaj"), now)
-        }
-        if (sprint > 0 || v.elapsed < 10) return emptyList()
+        // Tuż przed finiszem cisza, żeby nie zagłuszyć „do kreski”.
+        if (v.elapsed < 10 || v.eta < 26) return emptyList()
 
         // Najczęstszy błąd na krótkim segmencie: pierwsze pół minuty ponad stan.
         if (!fast && v.elapsed in 12.0..30.0 && watts != null && watts > sustainable(v.record) * 1.30) {
             fast = true
+            fault = Fault.HARD
             return say(listOf("mocny_poczatek", "rowniej"), now)
         }
-        // Zmiana prowadzenia jest ważniejsza niż kolejka uwag.
+        // Zmiana prowadzenia.
         val lead = when {
             v.meters < -3 -> true
             v.meters > 3 -> false
             else -> ahead
         }
         val turned = ahead != null && lead != ahead
+        if (turned && now - spokeAt < 5) return emptyList()
         if (lead != null) ahead = lead
-        if (turned && now - spokeAt >= 5) {
-            turn = 1
-            return say(listOf(if (lead == true) "kom_wychodzisz" else "kom_wyprzedza") + advice(v, lead == true, hot, over, spare, margin, false), now)
+        val found = fault(v, hot, over, spare, margin)
+        if (turned) {
+            fault = found
+            faultSince = now
+            return say(listOf(if (lead == true) "kom_wychodzisz" else "kom_wyprzedza") + listOfNotNull(clip(found, lead == true)), now)
         }
-        if (now - spokeAt < if (turn == 0) 4.0 else GAP_S) return emptyList()
-        turn++
-        // Na zmianę: metry z radą i sam doping.
-        if (turn % 2 == 1) return say(listOf(distance(v.meters)) + advice(v, v.meters <= 0, hot, over, spare, margin, melting), now)
-        return say(listOf(cheer(v.meters <= 0, melting, (hot || over) && v.eta > CALM_S, spare)), now)
+
+        // Coś jest do zrobienia: od razu, a potem dopiero, gdy uwaga nic nie dała.
+        if (found != fault) {
+            fault = found
+            faultSince = now
+            told = false
+        }
+        if (found != null) {
+            val wait = if (told) AGAIN_S else 5.0
+            if (now - faultSince < 3 || now - spokeAt < wait) return emptyList()
+            told = true
+            return say(listOf(distance(v.meters), clip(found, v.meters <= 0)!!), now)
+        }
+
+        // Nic do poprawy, więc cisza. Sama przewaga: często, gdy jest krucha, rzadko, gdy jest bezpieczna.
+        if (v.meters <= -3) return if (now - spokeAt >= if (margin > SAFE_S) CALM_GAP_S else GAP_S) say(listOf(distance(v.meters)), now) else emptyList()
+        // Strata rośnie mimo dobrej mocy: sama liczba, bo nie ma czego poprawić.
+        val losing = now - gaps.first()[0] > 15 && v.meters > gaps.first()[1] + 4
+        return if (v.meters > 3 && losing && now - spokeAt >= AGAIN_S) say(listOf(distance(v.meters)), now) else emptyList()
+    }
+
+    /** Co jest do poprawy. */
+    private enum class Fault { WEAK, HARD, MELTING }
+
+    /** null: wszystko gra albo nie ma czego poprawiać. */
+    private fun fault(v: KomView, hot: Boolean, over: Boolean, spare: Boolean, margin: Double): Fault? {
+        val now = gaps.last()[0]
+        val melting = v.meters < 0 && now - gaps.first()[0] > 15 && v.meters > gaps.first()[1] + 4
+        return when {
+            // Przed samą metą nie ma już czego oszczędzać.
+            v.eta > CALM_S && (over || hot && margin > SAFE_S) -> Fault.HARD
+            // Bezpieczna przewaga może topnieć, byle starczyła do mety.
+            melting && margin < SAFE_S -> if (spare) Fault.WEAK else Fault.MELTING
+            v.meters > 3 && spare -> Fault.WEAK
+            else -> null
+        }
+    }
+
+    private fun clip(fault: Fault?, lead: Boolean): String? = when (fault) {
+        null -> null
+        Fault.HARD -> if (lead) "kom_przystopuj" else "kom_rowno_odrobisz"
+        Fault.WEAK -> if (lead) "kom_topnieje_dodaj" else "kom_zapas_gon"
+        Fault.MELTING -> "kom_topnieje"
     }
 
     /** Czy jest jeszcze o co walczyć. Zwraca nagrania, gdy zdanie się zmienia. */
@@ -167,47 +209,18 @@ class KomDoping {
         return null
     }
 
-    private fun advice(v: KomView, lead: Boolean, hot: Boolean, over: Boolean, spare: Boolean, margin: Double, melting: Boolean): List<String> = listOf(
-        when {
-            lead && melting -> if (spare) "kom_topnieje_dodaj" else "kom_topnieje"
-            // Przed samą metą nie ma już czego oszczędzać.
-            lead && (hot || over) && v.eta > CALM_S && margin > SAFE_S -> "kom_przystopuj"
-            lead && over && v.eta > CALM_S -> "kom_nie_spal"
-            lead && spare -> if (margin > SAFE_S) "kom_zapas_spokoj" else "kom_zapas"
-            lead -> "trzymaj"
-            over && v.eta > CALM_S -> "kom_rowno_odrobisz"
-            spare -> "kom_zapas_gon"
-            hot -> "walcz"
-            v.eta < 45 -> "nie_odpuszczaj"
-            else -> "kom_do_odrobienia"
-        },
-    )
-
-    private fun cheer(lead: Boolean, melting: Boolean, strained: Boolean, spare: Boolean): String = next(
-        when {
-            spare && (!lead || melting) -> PUSH
-            melting -> DEFEND
-            strained && lead -> CALM
-            lead -> PRAISE
-            else -> FIGHT
-        },
-    )
-
-    /** Kolejny tekst z puli, żeby się nie powtarzały. */
-    private fun next(pool: List<String>): String {
-        val i = used[pool] ?: 0
-        used[pool] = i + 1
-        return pool[i % pool.size]
-    }
-
     private fun say(clips: List<String>, now: Double): List<String> {
         spokeAt = now
         return clips
     }
 
     companion object {
-        /** Odstęp między uwagami, od początku do początku. */
+        /** Co tyle sekund same metry, gdy przewaga jest krucha i gdy jest bezpieczna. */
         const val GAP_S = 11.0
+        const val CALM_GAP_S = 30.0
+
+        /** Ta sama uwaga drugi raz dopiero po takim czasie: najpierw trzeba dać szansę nogom. */
+        const val AGAIN_S = 18.0
 
         /** Od tylu sekund przewagi na mecie wygrana jest bezpieczna. */
         const val SAFE_S = 5.0
@@ -218,12 +231,6 @@ class KomDoping {
         /** Tętno, przy którym na segmencie nie ma już czego dokładać: 184 przy progowym 177. */
         const val HOT = 1.04
         private const val FAR_M = 200
-        val PUSH = listOf("docisnij", "cisnij", "ogien", "zapas_cisnij")
-        val PRAISE = listOf("noga_podaje", "pieknie", "o_to_chodzi", "mocny")
-        val FIGHT = listOf("walcz", "nie_odpuszczaj", "kom_gon", "mocny")
-        val DEFEND = listOf("nie_odpuszczaj", "walcz", "mocny")
-        val CALM = listOf("rowniej", "kom_oddychaj")
-
         /** Metry co 5, a od 100 co 10. meters jak na segmencie: minus to przewaga. */
         fun distance(meters: Double): String {
             val m = kotlin.math.abs(meters)
@@ -234,10 +241,9 @@ class KomDoping {
         }
 
         /** Wszystko, co może paść: do sprawdzenia, czy jest nagrane. */
-        val CLIPS = (PUSH + PRAISE + FIGHT + CALM + listOf(
-            "kom_dowiez", "wszystko", "dawaj", "mocny_poczatek", "rowniej", "kom_wychodzisz", "kom_wyprzedza", "kom_odpusc", "kom_wracasz", "kom_topnieje", "kom_topnieje_dodaj",
-            "kom_przystopuj", "kom_nie_spal", "kom_zapas_spokoj", "kom_zapas", "trzymaj", "kom_rowno_odrobisz", "kom_zapas_gon",
-            "walcz", "nie_odpuszczaj", "kom_do_odrobienia", "kom_rowno", "kp_daleko", "ks_daleko",
+        val CLIPS = (listOf(
+            "wszystko", "mocny_poczatek", "rowniej", "kom_wychodzisz", "kom_wyprzedza", "kom_odpusc", "kom_wracasz",
+            "kom_przystopuj", "kom_rowno_odrobisz", "kom_zapas_gon", "kom_topnieje", "kom_topnieje_dodaj", "kom_rowno", "kp_daleko", "ks_daleko",
         ) + listOf("kp", "ks").flatMap { s -> ((5..100 step 5) + (110..FAR_M step 10)).map { "$s$it" } }).toSet()
     }
 }

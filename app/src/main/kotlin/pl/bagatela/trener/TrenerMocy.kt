@@ -248,8 +248,6 @@ class PowerCoach(private val tracks: List<Track>) {
     private var pushedAt = -1e9
     private var easedAt = -1e9
     private var mutedUntil = -1e9
-    private var corrected = false
-    private var praisedAt = -1e9
     private var startOver = false
 
     // Mowa
@@ -362,7 +360,6 @@ class PowerCoach(private val tracks: List<Track>) {
         here = null
         previous = null
         cue = null
-        corrected = false
         overSince = null
         limitSince = null
         warmSince = null
@@ -474,7 +471,8 @@ class PowerCoach(private val tracks: List<Track>) {
             val best = km?.let { bests[key]?.getOrNull(it * 10 - 1) }
             val mine = km?.let { ghost.time(it) }
             if (best != null && mine != null && armed && goal.low != null && finale == Finale.NONE) {
-                Ghost.clips(mine - best).takeIf { it.isNotEmpty() }?.let { cue = Cue(it, now + 12) }
+                // Przed najlepszym kółkiem cisza, mówi tylko strata.
+                if (mine - best >= BEHIND_S) Ghost.clips(mine - best).takeIf { it.isNotEmpty() }?.let { cue = Cue(it, now + 12) }
             }
             return null
         }
@@ -494,7 +492,7 @@ class PowerCoach(private val tracks: List<Track>) {
         surges = 0
         if (report == null || !armed) return emptyList()
         val diff = if (record) listOf("rekord") else if (times == null || best == null) emptyList() else Ghost.clips(times.last() - best.last())
-        return (if (full) listOf("kolko") else emptyList()) + diff + report.clips().drop(1)
+        return (if (full) listOf("kolko") else emptyList()) + diff + report.clips().drop(1).filter { it != "rowne_proste" }
     }
 
     /** Podjazd tuż przed Tobą: zapowiedź z mocą do trzymania. */
@@ -518,7 +516,7 @@ class PowerCoach(private val tracks: List<Track>) {
                 armed = false
                 return listOf("meta")
             }
-            val sum = if (yanks >= LapReport.MANY_SURGES) listOf("szarpniecia", "n${minOf(yanks, LapSummary.MAX_NUMBER)}") else if (yanks <= 1) listOf("rowna_jazda") else emptyList()
+            val sum = if (yanks >= LapReport.MANY_SURGES) listOf("szarpniecia", "n${minOf(yanks, LapSummary.MAX_NUMBER)}") else emptyList()
             if (done == laps - 1) attack = Finish.attack(track, goal.finish, forward)
             val plan = if (done == laps - 1) attack?.let { listOf("atak_za", "n${it.corner % Course.STEP}") }.orEmpty() else emptyList()
             return listOfNotNull(Voice.lap(done + 1, laps)) + over.orEmpty() + sum + plan
@@ -641,15 +639,6 @@ class PowerCoach(private val tracks: List<Track>) {
         worked = 0.0
         aimWork = 0.0
         clearLapse()
-        if (place?.length == null || track == null || on == null || !armed || !sharp || cue != null || pulse == Pulse.STOP) return
-        // Zjazd to nie prosta do ciśnięcia.
-        val effort = track.effort(on.at, place.forward, minOf(place.length, 200.0))
-        if (effort < 0.9) return
-        if (finale == Finale.ATTACK) {
-            if (place.length >= Track.SHORT_M && now - busyUntil > 6) cue = Cue(listOf(next(Voice.FIRE)), now + 3)
-        } else if (place.length >= LONG_M && finale == Finale.NONE) {
-            cue = Cue(listOf(if (!goal.race && canPush(now)) next(Voice.STRAIGHT) else "prosta_rowno", Voice.watts(target(on, effort))), now + 4)
-        }
     }
 
     /** Próba wyścigu zaczyna się od nowa z każdą mocną jazdą: rozgrzewka i luźne kółka się nie liczą. */
@@ -772,7 +761,6 @@ class PowerCoach(private val tracks: List<Track>) {
             if ((first || now - stoppedAt >= (if (afterSurge) 40 else 20) && recent > (if (afterSurge) 1.0 else 0.8) * aim) && now >= busyUntil) {
                 stoppedAt = now
                 toldAt = now
-                corrected = false
                 return say(listOfNotNull(if (afterSurge) "po_zrywie" else "przystopuj", heartNow(now)?.let { Voice.heart(it.toInt()) }), now)
             }
             return emptyList()
@@ -797,7 +785,6 @@ class PowerCoach(private val tracks: List<Track>) {
             if (free >= 0.7) {
                 yankAt = now
                 easedAt = now
-                corrected = true
                 return say(listOf(next(Voice.EVEN)), now)
             }
         }
@@ -825,21 +812,14 @@ class PowerCoach(private val tracks: List<Track>) {
             startOver = true
             return say(listOf("start_za_nami"), now)
         }
-        val good = goal.low.let { it != null && recent >= it * scale } && since >= SETTLE_S
-        if (corrected && good && free >= 2.5) {
-            corrected = false
-            if (now - praisedAt < 25) return emptyList()
-            praisedAt = now
-            return say(listOf(next(Voice.GOOD)), now)
-        }
+        // Gdy jest dobrze, trener milczy. Tętno podaje tylko wtedy, gdy dochodzi do granicy.
         val every = if (sharp) 70.0 else 240.0
         val clip = pulse.clip
-        if (finale == Finale.NONE && now - statusAt >= every && free >= 4 && clip != null && (place.toEnd ?: 100.0) > speed * 4) {
+        if (finale == Finale.NONE && now - statusAt >= every && free >= 4 && clip != null && pulse == Pulse.LIMIT && (place.toEnd ?: 100.0) > speed * 4) {
             statusAt = now
             toldAt = now
             heartNow(now)?.let { Voice.heart(it.toInt()) }?.let { return say(listOf(it, clip), now) }
         }
-        if (sharp && good && pulse != Pulse.LIMIT && canPush(now) && free >= if (finale == Finale.NONE) 15 else 10) return say(listOf(next(if (finale == Finale.HOLD) Voice.GOOD else Voice.HYPE)), now)
         return emptyList()
     }
 
@@ -862,9 +842,8 @@ class PowerCoach(private val tracks: List<Track>) {
         highSince = highSince ?: now
         if (now - highSince!! < 2) return null
         advice = Advice.EASE
-        if (free < 1 || now - easedAt < if (sharp) 10 else 30) return emptyList()
+        if (free < 1 || now - easedAt < if (sharp) 15 else 30) return emptyList()
         easedAt = now
-        corrected = true
         return say(listOf(if (limit) "granica" else if (spent) "zlap_oddech" else next(Voice.EASE)), now)
     }
 
@@ -896,11 +875,10 @@ class PowerCoach(private val tracks: List<Track>) {
         // W środku wyścigu ważniejsza równa jazda niż kilka watów: drobny spadek przy pracującym sercu zostawiam.
         val steady = goal.race && finale == Finale.NONE
         if (steady && !deep && mean(hearts, 30.0, now)!! >= goal.heartLow * rider.lthr) return null
-        val gap = if (!sharp) 30.0 else if (pushes < 3 && !steady) 6.0 else 12.0
+        val gap = if (!sharp) 30.0 else if (pushes < 3 && !steady) 10.0 else 20.0
         if (free < 1 || now - pushedAt < gap) return null
         pushedAt = now
         pushes++
-        corrected = true
         cue = null
         if (finale != Finale.NONE && pushes >= 4) {
             // Na finiszu nie dokłada, bo nie ma z czego: ciszej i cel odrobinę niżej.
@@ -982,7 +960,9 @@ class PowerCoach(private val tracks: List<Track>) {
         const val STOPPED = 0.45
         const val LOWEST = 0.94
         const val START_S = 150.0
-        const val LONG_M = 250.0
+
+        /** Od tylu sekund straty do najlepszego kółka warto o niej mówić. */
+        const val BEHIND_S = 2.0
         const val SURGE_S = 4.0
 
         /** Tętno goni moc, więc po zrywie rośnie jeszcze przez minutę. */

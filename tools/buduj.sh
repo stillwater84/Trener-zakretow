@@ -23,6 +23,10 @@ if $py -m pip install -q piper-tts==1.9.2 &&
   $py -m piper_tts.download_voices pl_PL-gosia-medium --download-dir /tmp/glos &&
   $py tools/nagrania.py /tmp/glos/pl_PL-gosia-medium.onnx; then
   echo "Głos: naturalny"
+elif [[ "$(cat app/wersja.txt)" != *-* ]]; then
+  # Wydanie z głosem zapasowym już raz trafiło na Karoo. Lepiej nie wydać nic.
+  echo "::error::Brak naturalnego głosu, nie wydaję"
+  exit 1
 else
   echo "::warning::Naturalny głos niedostępny, używam zapasowego"
   $py -m pip install -q espeakng-loader

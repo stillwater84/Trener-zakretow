@@ -31,9 +31,9 @@ class KomDopingTest {
     private fun List<Pair<Double, String>>.clips() = map { it.second }
 
     @Test fun saysLeadInMeters() {
+        // Jest dobrze: padają same metry, żadnych rad i żadnego dopingu.
         val said = ride(270.0, 170.0) { 310.0 }.clips()
-        assertTrue(said.toString(), said.any { it.startsWith("kp") } && said.none { it.startsWith("ks") })
-        assertTrue("kom_odpusc" !in said && "kom_dowiez" in said)
+        assertTrue(said.toString(), said.isNotEmpty() && said.all { it.startsWith("kp") } && said.size <= 12)
     }
 
     /** Daje maksa, a strata rośnie: raz każe odpuścić i potem milczy. */
@@ -54,14 +54,14 @@ class KomDopingTest {
     /** Bez tętna trener nie wie, czy to nie maks, więc nie popędza. */
     @Test fun neverPushesWithoutHeart() {
         val said = ride(300.0, null) { 265.0 }.clips()
-        assertTrue(said.toString(), said.none { it in KomDoping.PUSH || it == "kom_zapas_gon" || it == "kom_zapas" })
+        assertTrue(said.toString(), said.none { it == "kom_zapas_gon" || it == "kom_topnieje_dodaj" })
     }
 
     /** Mocny początek i duża przewaga przy wysokim tętnie: hamuje, ale nie przed samą metą. */
     @Test fun calmsDownWhenSafe() {
         val said = ride(300.0, 186.0) { if (it < 40) 480.0 else 340.0 }
         assertTrue("mocny_poczatek" in said.clips() && "kom_przystopuj" in said.clips())
-        assertTrue(said.filter { it.first > 245 }.none { it.second == "kom_przystopuj" || it.second == "kom_nie_spal" })
+        assertTrue(said.filter { it.first > 245 }.none { it.second == "kom_przystopuj" })
     }
 
     @Test fun warnsWhenLeadMelts() {
