@@ -30,6 +30,7 @@ class TrenerExtension : KarooExtension("trener", BuildConfig.VERSION_NAME) {
     private lateinit var tracker: CornerTracker
     private lateinit var coach: PowerCoach
     private lateinit var kom: KomCoach
+    private val doping = KomDoping()
     private var navigation: Pair<String, Boolean>? = null
     private var komsAt = -1e9
     private var speed = 0.0
@@ -69,6 +70,7 @@ class TrenerExtension : KarooExtension("trener", BuildConfig.VERSION_NAME) {
                 if (started) {
                     coach.startRide()
                     kom.startRide()
+                    doping.startRide()
                     announce()
                 }
                 if (!recording) {
@@ -97,13 +99,14 @@ class TrenerExtension : KarooExtension("trener", BuildConfig.VERSION_NAME) {
             worker.post {
                 tracker.onPower(watts, now)
                 coach.onPower(watts, now)
+                doping.onPower(watts, now)
                 Store.onPower(this, watts, now, recording)?.let { say(listOf(it)) }
             }
         }
         consumers += karoo.addConsumer(OnStreamState.StartStreaming(DataType.Type.HEART_RATE)) { event: OnStreamState ->
             val bpm = event.value(DataType.Field.HEART_RATE)
             val now = seconds()
-            worker.post { coach.onHeart(bpm, now) }
+            worker.post { coach.onHeart(bpm, now); doping.onHeart(bpm, now) }
         }
         consumers += karoo.addConsumer(OnStreamState.StartStreaming(DataType.Type.ELEVATION_GRADE)) { event: OnStreamState ->
             val grade = event.value(DataType.Field.ELEVATION_GRADE)
@@ -188,7 +191,10 @@ class TrenerExtension : KarooExtension("trener", BuildConfig.VERSION_NAME) {
     /** Dźwięk z Karoo słychać bez słuchawek, głos idzie do słuchawek. */
     private fun onKom(here: OnLocationChanged, now: Double) {
         kom.roam = Store.mode(this) == Mode.KOM
-        for (cue in kom.onLocation(here.lat, here.lng, speed, now)) {
+        doping.rider = Store.rider(this)
+        val cues = kom.onLocation(here.lat, here.lng, speed, now)
+        for (cue in cues) {
+            if (cue == KomCue.START) doping.start(now)
             val view = kom.view
             Log.i("Trener", "KOM: $cue ${view.name} ${view.meters.toInt()} m ${view.seconds} s")
             if (!Store.enabled(this)) continue
@@ -204,6 +210,11 @@ class TrenerExtension : KarooExtension("trener", BuildConfig.VERSION_NAME) {
                 fresh = true,
             )
         }
+        if (cues.isNotEmpty() || kom.view.phase != KomPhase.ON) return
+        val clips = doping.onSecond(kom.view, now)
+        if (clips.isEmpty()) return
+        Log.i("Trener", "KOM: $clips ${kom.view.meters.toInt()} m, do mety ${kom.view.eta.toInt()} s, zapas ${doping.tank?.toInt()} J")
+        if (Store.enabled(this)) speaker.say(clips, fresh = true)
     }
 
     private fun beeps(cue: KomCue): List<PlayBeepPattern.Tone> {

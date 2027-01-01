@@ -34,6 +34,15 @@ CLIPS = {"idealnie": "Idealnie!", "dobrze": "Dobrze.", "rowno": "Bez zmian.", "s
          "zaczynamy": "Zaczynamy!", "tryb_zakrety": "Trener zakrętów.", "tryb_moc": "Trener mocy.", "tryb_kom": "Tryb kom.",
          "kom_odpoczywaj": "Zbliża się kom. Odpoczywaj.", "kom_rozpedzaj": "Sto metrów. Rozpędzaj!",
          "kom_start": "Start segmentu, jedź!", "kom_zdobyty": "Kom jest twój! Brawo!", "kom_zabraklo": "Koniec. Do koma zabrakło:",
+         "kom_rowno": "Łeb w łeb z liderem.", "kp_daleko": "Masz ponad dwieście metrów przewagi.", "ks_daleko": "Strata ponad dwieście metrów.",
+         "kom_wychodzisz": "Wychodzisz na prowadzenie!", "kom_wyprzedza": "Lider cię wyprzedza.",
+         "kom_zapas": "Masz zapas mocy, dołóż.", "kom_zapas_spokoj": "Masz zapas. Jedź równo.",
+         "kom_przystopuj": "Delikatnie przystopuj, nie spal się.", "kom_nie_spal": "Jedziesz ponad stan. Trochę lżej.",
+         "kom_zapas_gon": "Masz zapas mocy, goń!", "kom_do_odrobienia": "Do odrobienia. Trzymaj moc.",
+         "kom_rowno_odrobisz": "Trochę równiej, odrobisz to.", "kom_gon": "Goń go!", "kom_oddychaj": "Oddychaj, kręć równo.",
+         "kom_dowiez": "Dowieź to, kom jest blisko!", "kom_odpusc": "Tym razem bez szans. Odpuść, oszczędzaj nogi.",
+         "kom_topnieje": "Przewaga topnieje, trzymaj!", "kom_topnieje_dodaj": "Przewaga topnieje, dołóż!",
+         "kom_wracasz": "Wracasz do gry! Prowadzisz!",
          "trener_wlaczony": "Trener włączony.", "trener_wylaczony": "Trener wyłączony.",
          "mocny_poczatek": "Za mocny początek.", "rezerwa": "Rezerwa na prostej za zakrętem:",
          "rowne_proste": "Równo na prostych.",
@@ -77,6 +86,16 @@ CLIPS |= {f"w{n}": watts(n) for n in range(150, 451, 10)}
 CLIPS |= {f"k{n}": f"Kółko {ORDINALS[n - 1]}." for n in range(1, 13)}
 CLIPS |= {f"k{n}z{m}": f"Kółko {ORDINALS[n - 1]} z {OF[m]}." for m in OF for n in range(1, m)}
 CLIPS |= {f"s{n}": seconds(n) for n in range(1, 41)}
+
+
+def meters(n):
+    """Tylko wielokrotności piątki, więc zawsze „metrów”."""
+    return (number(n) if n < 100 else HUNDREDS[n // 100] + (" " + number(n % 100) if n % 100 else "")) + " metrów"
+
+
+# Przewaga i strata na KOM-ie. Zakres musi zgadzać się z KomDoping.distance.
+CLIPS |= {f"kp{n}": f"Masz {meters(n)} przewagi." for n in [*range(5, 101, 5), *range(110, 201, 10)]}
+CLIPS |= {f"ks{n}": f"Strata {meters(n)}." for n in [*range(5, 101, 5), *range(110, 201, 10)]}
 
 
 def espeak():

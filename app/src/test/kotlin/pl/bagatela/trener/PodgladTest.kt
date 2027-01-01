@@ -229,7 +229,7 @@ class PodgladTest {
 
     /** Każde słowo trenera mocy musi mieć nagranie, inaczej w słuchawkach byłaby cisza. */
     @Test fun everyVoiceIsRecorded() {
-        val missing = Voice.all.filter { context.resources.getIdentifier(it, "raw", context.packageName) == 0 }
+        val missing = (Voice.all + KomDoping.CLIPS).filter { context.resources.getIdentifier(it, "raw", context.packageName) == 0 }
         assertTrue("Brak nagrań: $missing", missing.isEmpty())
     }
 

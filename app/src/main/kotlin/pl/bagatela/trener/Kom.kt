@@ -136,6 +136,7 @@ data class KomView(
     val eta: Double = 0.0,
     val record: Double = 0.0,
     val watts: Int? = null,
+    val elapsed: Double = 0.0,
 )
 
 /** Zdarzenie warte dźwięku. */
@@ -296,7 +297,7 @@ class KomCoach(private val koms: List<Kom>) {
                 r.gate.meters = 1e9
                 view = KomView(KomPhase.NONE)
             } else {
-                view = view.copy(meters = gap(r, now))
+                view = view.copy(meters = gap(r, now), elapsed = now - r.gate.at)
             }
             return
         }
@@ -324,7 +325,7 @@ class KomCoach(private val koms: List<Kom>) {
 
     private fun show(r: Run, now: Double) {
         val left = r.kom.line.length - r.at
-        view = KomView(KomPhase.ON, r.kom.name, gap(r, now), left, eta = left / speed(r, now))
+        view = KomView(KomPhase.ON, r.kom.name, gap(r, now), left, eta = left / speed(r, now), record = r.kom.seconds, elapsed = now - r.gate.at)
     }
 
     /** Tempo na resztę segmentu: pół na pół średnia od startu i ostatnie sekundy. Na początku liczy się głównie tempo lidera. */
