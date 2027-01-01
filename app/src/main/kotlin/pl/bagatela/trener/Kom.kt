@@ -101,17 +101,17 @@ class Line(spots: List<Spot>) {
     }
 }
 
-/** Segment do zdobycia: rekord w sekundach i droga od startu do mety. */
-class Kom(val name: String, val seconds: Double, val leader: String, spots: List<Spot>) {
+/** Segment do zdobycia: rekord w sekundach, droga od startu do mety i moc potrzebna na rekord (szacunek) albo null. */
+class Kom(val name: String, val seconds: Double, val leader: String, spots: List<Spot>, val watts: Int? = null) {
     val line = Line(spots)
 
     companion object {
-        /** Wiersze: nazwa;sekundy rekordu;lider;punkty „szer,dł szer,dł”. Pierwszy wiersz: „# wersja N”. */
+        /** Wiersze: nazwa;sekundy rekordu;lider;punkty „szer,dł szer,dł”;waty (można pominąć). Pierwszy wiersz: „# wersja N”. */
         fun parse(text: String): List<Kom> = text.lines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }.mapNotNull { row ->
             val f = row.split(";")
             runCatching {
                 val spots = f[3].trim().split(" ").map { p -> p.split(",").let { Spot(it[0].toDouble(), it[1].toDouble()) } }
-                Kom(f[0].trim(), f[1].toDouble(), f[2].trim(), spots).takeIf { spots.size > 1 && it.seconds > 0 && it.line.length > 50 }
+                Kom(f[0].trim(), f[1].toDouble(), f[2].trim(), spots, f.getOrNull(4)?.trim()?.toIntOrNull()).takeIf { spots.size > 1 && it.seconds > 0 && it.line.length > 50 }
             }.getOrNull()
         }
 
@@ -124,9 +124,19 @@ enum class KomPhase { NONE, FAR, REST, GO, ON, DONE }
 
 /**
  * To, co widać na kafelku. meters: przed segmentem odległość do startu, na segmencie strata do lidera
- * (minus: prowadzisz). seconds: wynik na mecie, minus to KOM.
+ * (minus: prowadzisz). seconds: wynik na mecie, minus to KOM. eta: szacowane sekundy do mety.
+ * record i watts: czas rekordu i moc, której wymaga.
  */
-data class KomView(val phase: KomPhase, val name: String = "", val meters: Double = 0.0, val left: Double = 0.0, val seconds: Double = 0.0)
+data class KomView(
+    val phase: KomPhase,
+    val name: String = "",
+    val meters: Double = 0.0,
+    val left: Double = 0.0,
+    val seconds: Double = 0.0,
+    val eta: Double = 0.0,
+    val record: Double = 0.0,
+    val watts: Int? = null,
+)
 
 /** Zdarzenie warte dźwięku. */
 enum class KomCue { REST, GO, START, WON, LOST }
@@ -145,6 +155,9 @@ class KomCoach(private val koms: List<Kom>) {
     private class Run(val kom: Kom, val stop: Stop?, val gate: Gate, var at: Double) {
         var lostSince: Double? = null
         var last = 0.0
+
+        /** Prędkość z ostatnich kilkunastu sekund. Zaczyna od tempa lidera. */
+        var pace = kom.line.length / kom.seconds
 
         /** Najbliższe minięcie mety: ratuje pomiar, gdy zawracasz dokładnie na niej. */
         val finish = Gate()
@@ -299,6 +312,8 @@ class KomCoach(private val koms: List<Kom>) {
             doneAt = now
             return
         }
+        val dt = now - r.last
+        if (dt > 0) r.pace += ((place.at - r.at) / dt - r.pace) * minOf(dt / PACE_S, 1.0)
         r.at = place.at
         r.last = now
         show(r, now)
@@ -308,7 +323,15 @@ class KomCoach(private val koms: List<Kom>) {
     private fun gap(r: Run, now: Double) = (now - r.gate.at) / r.kom.seconds * r.kom.line.length - r.at
 
     private fun show(r: Run, now: Double) {
-        view = KomView(KomPhase.ON, r.kom.name, gap(r, now), r.kom.line.length - r.at)
+        val left = r.kom.line.length - r.at
+        view = KomView(KomPhase.ON, r.kom.name, gap(r, now), left, eta = left / speed(r, now))
+    }
+
+    /** Tempo na resztę segmentu: pół na pół średnia od startu i ostatnie sekundy. Na początku liczy się głównie tempo lidera. */
+    private fun speed(r: Run, now: Double): Double {
+        val leader = r.kom.line.length / r.kom.seconds
+        val average = (r.at + leader * PACE_S) / (now - r.gate.at + PACE_S)
+        return maxOf((average + r.pace) / 2, 1.0)
     }
 
     private fun approach(here: Spot, speed: Double, now: Double, cues: MutableList<KomCue>) {
@@ -340,13 +363,14 @@ class KomCoach(private val koms: List<Kom>) {
             stop.rested = true
             cues += KomCue.REST
         }
-        view = KomView(phase, stop.kom.name, meters)
+        view = KomView(phase, stop.kom.name, meters, record = stop.kom.seconds, watts = stop.kom.watts)
     }
 
     companion object {
         const val REST_M = 5000.0
         const val GO_M = 100.0
         const val SHOW_S = 25.0
+        private const val PACE_S = 15.0
         private const val NEAR_M = 45.0
         private const val OFF_M = 60.0
         private const val GATE_M = 40.0

@@ -12,14 +12,15 @@ Dodatek do Hammerhead Karoo 3. Po każdym znanym zakręcie mówi w słuchawkach 
 
 **Tryb KOM:** kafelek „Trener: KOM” prowadzi przez segmenty z listy `komy/komy.csv`.
 
-- **5 km przed startem:** dźwięk i zielony. Odpoczywaj.
+- **5 km przed startem:** dźwięk i zielony. Odpoczywaj. Pod odległością moc i czas rekordu, np. `275 W · 4:38`.
 - **100 m przed startem:** dźwięk i czerwony. Rozpędzaj.
-- **Na segmencie:** metry do lidera, co sekundę. `−20` i zielony: prowadzisz o 20 m. `20` i pomarańczowy: tyle brakuje.
+- **Na segmencie, po lewej:** `20 m` i zielony: prowadzisz o 20 m. `−20 m` i czerwony: tyle tracisz.
+- **Na segmencie, po prawej:** `meta` i szacowane sekundy do końca, liczone z Twojego tempa.
 - **Na mecie:** wynik w sekundach. Czas liczy się od najbliższego minięcia startu do najbliższego minięcia mety.
 - **Lider jedzie równo**, bo Strava podaje tylko jego czas. Na płaskim to dobre przybliżenie, na pofałdowanym gorsze.
 - **Z wczytaną trasą** odległość liczy się po trasie, a kafelek i dźwięki działają w każdym trybie. Bez trasy trzeba wybrać tryb KOM i odległość jest w linii prostej.
 - **Od rozpędzania do mety** reszta trenera milczy. W czasie odpoczynku trener mocy popędza tylko na swojej trasie.
-- **Nowe segmenty:** dopisz wiersz w `komy/komy.csv` i podnieś w nim numer wersji. Karoo pobierze listę przy starcie, bez nowej wersji dodatku.
+- **Nowe segmenty:** dopisz wiersz w `komy/komy.csv` (na końcu waty, można je pominąć) i podnieś w nim numer wersji. Karoo pobierze listę przy starcie, bez nowej wersji dodatku.
 
 **Trzy tryby i włącznik:** kafelek „Trener: tryb” przełącza zakręty, moc i KOM, a „Trener: włącznik” ucisza wszystko. To samo jest na ekranie dodatku.
 

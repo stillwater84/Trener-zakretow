@@ -291,24 +291,32 @@ class ModeTile(extension: String) : Tile(extension, "tryb") {
 /** KOM: odległość do startu, a na segmencie metry do lidera. Działa w każdym trybie. */
 class KomTile(extension: String) : Tile(extension, "kom") {
     override fun face(context: Context, now: Long) = face(Store.kom?.invoke())
-    override fun sample() = face(KomView(KomPhase.ON, "XC → Trąba", -20.0, 640.0))
-    override fun value() = Store.kom?.invoke()?.meters ?: 0.0
+    override fun sample() = face(KomView(KomPhase.ON, "XC → Trąba", -20.0, 640.0, eta = 82.0))
+
+    /** Na segmencie tak jak na kafelku: plus to przewaga, minus to strata. */
+    override fun value() = Store.kom?.invoke()?.let { if (it.phase == KomPhase.ON) -it.meters else it.meters } ?: 0.0
 
     companion object {
         fun face(v: KomView?): Face = when (v?.phase) {
             null, KomPhase.NONE -> Face("–", "brak KOM-u przed Tobą", Paints.IDLE, tag = "KOM")
             KomPhase.FAR -> Face(distance(v.meters), v.name, Paints.IDLE, tag = "KOM")
-            KomPhase.REST -> Face(distance(v.meters), "odpoczywaj", Paints.GREEN, tag = "KOM")
+            KomPhase.REST -> Face(distance(v.meters), goal(v), Paints.GREEN, tag = "KOM")
             KomPhase.GO -> Face(distance(v.meters), "rozpędzaj!", Paints.RED, tag = "KOM")
             KomPhase.ON -> {
-                val gap = v.meters.roundToInt()
-                val left = "do mety ${distance(v.left)}"
-                if (gap <= 0) Face(if (gap == 0) "0" else "−${-gap}", "prowadzisz · $left", Paints.GREEN, tag = "KOM")
-                else Face("$gap", "gonisz · $left", Paints.ORANGE, Color.BLACK, tag = "KOM")
+                val lead = -v.meters.roundToInt()
+                val gap = if (lead >= 0) Half("", "$lead m", Paints.GREEN) else Half("", "−${-lead} m", Paints.RED)
+                Face("", "", Paints.IDLE, halves = gap to Half("meta", "${v.eta.roundToInt()} s", Paints.IDLE))
             }
             KomPhase.DONE ->
                 if (v.seconds < 0) Face("KOM!", "${signed(v.seconds)} s · ${v.name}", Paints.GREEN, tag = "KOM")
                 else Face("${signed(v.seconds)} s", "do KOM-u · ${v.name}", Paints.GREY, tag = "KOM")
+        }
+
+        /** Cel na 5 km przed startem: moc i czas rekordu. */
+        private fun goal(v: KomView): String = when {
+            v.record <= 0 -> "odpoczywaj"
+            v.watts == null -> "rekord ${clock(v.record.roundToInt())}"
+            else -> "${v.watts} W · ${clock(v.record.roundToInt())}"
         }
 
         /** Z daleka w kilometrach, a od kilometra w metrach. */

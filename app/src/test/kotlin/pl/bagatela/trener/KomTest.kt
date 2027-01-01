@@ -59,6 +59,8 @@ class KomTest {
         assertEquals(5, koms.size)
         assertTrue(Kom.version(text) > 0)
         assertEquals(2130.0, koms[0].line.length, 15.0)
+        assertTrue(koms.all { it.watts in 150..450 })
+        assertEquals(null, Kom.parse("bez watów;100;ktoś;51.0,17.0 51.01,17.0").single().watts)
         assertTrue(Kom.parse("# wersja 9\nzepsuty;wiersz\n").isEmpty())
     }
 
@@ -67,6 +69,8 @@ class KomTest {
             val r = ride(kom, kom.seconds - 6, KomCoach(koms), true)
             assertEquals(kom.name, listOf(KomCue.REST, KomCue.GO, KomCue.START, KomCue.WON), r.cues.map { it.first })
             assertEquals(5000.0, r.cues[0].second.meters, 30.0)
+            assertEquals(kom.watts, r.cues[0].second.watts)
+            assertEquals(kom.seconds, r.cues[0].second.record, 0.0)
             assertEquals(105.0, r.cues[1].second.meters, 10.0)
             assertEquals(-6.0, r.cues[3].second.seconds, 1.5)
             assertTrue(r.views.filter { it.phase == KomPhase.ON }.takeLast(50).all { it.meters < 0 })
@@ -79,6 +83,17 @@ class KomTest {
         assertEquals(KomCue.LOST, r.cues.last().first)
         assertEquals(8.0, r.cues.last().second.seconds, 1.5)
         assertTrue(r.views.last { it.phase == KomPhase.ON }.meters in 30.0..90.0)
+    }
+
+    /** Sekundy do mety: przy równej jeździe szacunek myli się najwyżej o kilka sekund i na mecie schodzi do zera. */
+    @Test fun estimatesSecondsLeft() {
+        for (kom in koms) for (change in listOf(-10.0, 0.0, 40.0)) {
+            val seconds = kom.seconds + change
+            val on = ride(kom, seconds, KomCoach(listOf(kom)), true).views.filter { it.phase == KomPhase.ON }
+            val speed = kom.line.length / seconds
+            on.drop(45).forEach { assertEquals("${kom.name} $change", it.left / speed, it.eta, 3.0 + it.left / speed * 0.1) }
+            assertTrue(on.last().eta < 4)
+        }
     }
 
     /** Pod prąd i bez trasy w zwykłym trybie kafelek nie rusza pomiaru. */
