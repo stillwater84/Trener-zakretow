@@ -41,6 +41,16 @@ class Line(spots: List<Spot>) {
         return best
     }
 
+    /** Czy ruch z a do b idzie przeciwnie do początku linii. */
+    fun against(a: Spot, b: Spot): Boolean {
+        val far = spotAt(minOf(30.0, length))
+        val dx = (far.lng - lng0) * kx
+        val dy = (far.lat - lat0) * KY
+        val mx = (b.lng - a.lng) * kx
+        val my = (b.lat - a.lat) * KY
+        return dx * mx + dy * my < -0.3 * hypot(dx, dy) * hypot(mx, my)
+    }
+
     fun spotAt(at: Double): Spot {
         var i = 1
         while (i < sums.size - 1 && sums[i] < at) i++
@@ -150,6 +160,9 @@ class KomCoach(private val koms: List<Kom>) {
         var rested = false
         var warned = false
         var gone = false
+
+        /** Zawrócił na start, żeby spróbować jeszcze raz. */
+        var retry = false
     }
 
     /** Najbliższe minięcie startu: jego chwila to początek pomiaru, tak jak na Stravie. */
@@ -163,6 +176,9 @@ class KomCoach(private val koms: List<Kom>) {
         var off = 0.0
         var beside = false
         var besideFor = 0.0
+
+        /** Najdalsze miejsce na segmencie: cofnięcie się od niego to zawrócenie. */
+        var peak = at
 
         /** Prędkość z ostatnich kilkunastu sekund. Zaczyna od tempa lidera. */
         var pace = kom.line.length / kom.seconds
@@ -257,7 +273,10 @@ class KomCoach(private val koms: List<Kom>) {
     private fun passGates(here: Spot, now: Double) {
         val (from, then) = before ?: return
         for ((kom, gate) in gates) {
-            if (Line.meters(here, kom.line.start) < 300) pass(gate, kom.line.start, from, then, here, now)
+            // Stare minięcie startu (falstart, postój) nie może zasłonić nowego.
+            if (run?.kom !== kom && now - gate.at > 30) gate.meters = 1e9
+            // Przejazd przez start pod prąd, na przykład powrót po falstarcie, niczego nie zaczyna.
+            if (Line.meters(here, kom.line.start) < 300) { if (!kom.line.against(from, here)) pass(gate, kom.line.start, from, then, here, now) }
             else if (run?.kom !== kom) gate.meters = 1e9
         }
         run?.let { if (it.at > it.kom.line.length - 80) pass(it.finish, it.kom.line.end, from, then, here, now) }
@@ -300,6 +319,7 @@ class KomCoach(private val koms: List<Kom>) {
             // Dopóki do startu się zbliżam, to jadę pod prąd.
             if (Line.meters(here, stop.kom.line.start) < gate.meters + 5) continue
             stop.gone = true
+            stop.retry = false
             run = Run(stop.kom, stop, gate, place.at).also { it.last = now }
             cues += KomCue.START
             show(run!!, now)
@@ -324,6 +344,14 @@ class KomCoach(private val koms: List<Kom>) {
             return
         }
         r.lostSince = null
+        r.peak = maxOf(r.peak, place.at)
+        if (place.at < r.peak - BACK_M) {
+            run = null
+            r.gate.meters = 1e9
+            r.stop?.let { it.gone = false; it.retry = true }
+            view = KomView(KomPhase.NONE)
+            return
+        }
         val passed = r.finish.meters < 25 && Line.meters(here, r.kom.line.end) > r.finish.meters + 12
         if (place.at >= len || passed) {
             val crossed = if (r.finish.meters < 40) r.finish.at else now
@@ -373,7 +401,7 @@ class KomCoach(private val koms: List<Kom>) {
         val next = if (route != null) {
             val at = position
             // Start minięty bez wjazdu na segment przepada.
-            if (at != null && !away) stops.forEach { if (at > it.at + 150) it.gone = true }
+            if (at != null && !away) stops.forEach { if (at > it.at + if (it.retry) it.kom.line.length else 150.0) it.gone = true }
             stops.firstOrNull { !it.gone }?.let { it to if (at == null || away) Line.meters(here, it.kom.line.start) else maxOf(it.at - at, 0.0) }
         } else {
             candidates().filter { !it.gone }.map { it to Line.meters(here, it.kom.line.start) }.minByOrNull { it.second }
@@ -419,5 +447,6 @@ class KomCoach(private val koms: List<Kom>) {
         private const val BESIDE_LEN_M = 80.0
         private const val BESIDE_MAX_S = 15.0
         private const val OFF_S = 8.0
+        private const val BACK_M = 60.0
     }
 }

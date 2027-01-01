@@ -142,4 +142,35 @@ class KomTest {
             assertEquals(listOf(KomCue.REST), coach.onLocation(s.lat - 0.03, s.lng, 8.0, 0.0))
         }
     }
+
+    /** Leśna przeprawa 1.01.2027: falstart, powrót i drugi start. Liczy się drugi przejazd, tak jak na Stravie. */
+    @Test fun restartsAfterTurningBack() {
+        for (kom in koms) for (route in listOf(true, false)) {
+            val spots = (0..200).map { kom.line.spotAt(kom.line.length * it / 200) }
+            val s = spots.first()
+            val before = Spot(s.lat - (spots[20].lat - s.lat), s.lng - (spots[20].lng - s.lng))
+            val coach = KomCoach(listOf(kom)).also { if (route) it.navigate(encode(listOf(before) + spots)) else it.roam = true; it.startRide() }
+            val lane = Line(listOf(before) + spots)
+            val start = lane.length - kom.line.length
+            val cues = ArrayList<Pair<KomCue, KomView>>()
+            var t = 0.0
+            fun go(from: Double, to: Double, v: Double) {
+                var at = from
+                while (if (to > from) at < to else at > to) {
+                    val p = lane.spotAt(at)
+                    coach.onLocation(p.lat, p.lng, v, t).forEach { cues += it to coach.view }
+                    at += if (to > from) v else -v
+                    t += 1
+                }
+            }
+            go(0.0, start + 220, 7.0)
+            go(start + 220, start - 60, 4.0)
+            go(start - 60, lane.length + 1, kom.line.length / (kom.seconds - 6))
+            val p = lane.end
+            coach.onLocation(p.lat + (p.lat - spots[190].lat) / 5, p.lng + (p.lng - spots[190].lng) / 5, 7.0, t + 1).forEach { cues += it to coach.view }
+            assertEquals("${kom.name} $route $cues", 2, cues.count { it.first == KomCue.START })
+            assertEquals("${kom.name} $route ${cues.map { it.first to it.second.seconds }}", KomCue.WON, cues.last().first)
+            assertEquals(-6.0, cues.last().second.seconds, 2.5)
+        }
+    }
 }
