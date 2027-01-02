@@ -151,7 +151,7 @@ class PowerCoach(private val tracks: List<Track>) {
         }
 
     /** Znana trasa, po której jadę w jej kierunku. Chwilowe zgubienie śladu niczego nie zmienia. */
-    fun near(now: Double): Int? = nearTrack.takeIf { now - nearAt < 60 }
+    fun near(now: Double): Int? = nearTrack.takeIf { (pausedAt ?: now) - nearAt < 60 }
     private var nearTrack: Int? = null
     private var nearAt = -1e9
 
@@ -218,6 +218,9 @@ class PowerCoach(private val tracks: List<Track>) {
     var armed = false
         private set
     private var armedAt = -1e9
+
+    /** Moc z ostatnich trzech minut samej jazdy, bez postojów. */
+    private val riding = ArrayDeque<Double>()
     var advice = Advice.WAIT
         private set
     var pulse = Pulse.NONE
@@ -360,8 +363,32 @@ class PowerCoach(private val tracks: List<Track>) {
         tired = false
     }
 
-    /** Pauza albo zmiana trybu: rozpoczęta prosta i kółko przepadają, paliwo i licznik kółek zostają. */
+    /** Od kiedy trwa pauza. */
+    private var pausedAt: Double? = null
+
+    /**
+     * Pauza, także automatyczna po każdym zatrzymaniu, albo zmiana trybu. W wyścigu i w jego próbie zegar idzie dalej,
+     * więc trener tylko milknie i po ruszeniu prowadzi od tego samego miejsca: to samo kółko, ten sam finisz.
+     */
+    fun pause(now: Double) {
+        if (!armed || !goal.race) return reset()
+        pausedAt = pausedAt ?: now
+        advice = Advice.WAIT
+        cue = null
+        here = null
+        overSince = null
+        limitSince = null
+        warmSince = null
+        longSince = null
+        surgeSince = null
+        hotSince = null
+        clearLapse()
+        listOf(headings, aims, speeds, duty).forEach { it.clear() }
+    }
+
+    /** Koniec jazdy: rozpoczęta prosta i kółko przepadają, paliwo i licznik kółek zostają. */
     fun reset() {
+        pausedAt = null
         armed = false
         advice = Advice.WAIT
         pulse = Pulse.NONE
@@ -383,6 +410,13 @@ class PowerCoach(private val tracks: List<Track>) {
     /** Zwraca nagrania do odtworzenia albo pustą listę. */
     fun onLocation(lat: Double, lng: Double, speed: Double, now: Double, epochMs: Long): List<String> {
         lastTick = now
+        pausedAt?.let { since ->
+            nearAt += now - since
+            // Zera z postoju to nie jazda na luzie.
+            pausedAt = null
+            while (power.size > 1) power.removeFirst()
+            enteredAt = now
+        }
         recent = mean(WINDOW_S, now)
         speeds.addLast(doubleArrayOf(now, speed))
         while (now - speeds.first()[0] > 2.5) speeds.removeFirst()
@@ -399,7 +433,7 @@ class PowerCoach(private val tracks: List<Track>) {
         if (track != null && on?.forward != null) {
             nearTrack = track.index
             nearAt = if (on.forward) now else -1e9
-        }
+        } else if (on != null && speed < 1.5 && now - nearAt < 60) nearAt = now // Stojąc na trasie, dalej na niej jestem.
         // Znana trasa: nachylenie z profilu, bez opóźnienia czujnika.
         on?.grade?.let { onGrade(it, now) }
         spot = target(on, Pacing.factor(slope(now)))
@@ -409,7 +443,11 @@ class PowerCoach(private val tracks: List<Track>) {
 
         val bend = bending(lat, lng, now)
         var place = if (on != null) on.place else if (bend) null else Place(0, true, null)
-        if (speed < 1.5) place = null else movedAt = now
+        if (speed < 1.5) place = null else {
+            movedAt = now
+            if (now - powerAt <= BLIND_S) riding.addLast(watts)
+            if (riding.size > RIDING_S) riding.removeFirst()
+        }
         surge(now)
         pulse = pulse(now)
         move(place, track, on, now)
@@ -417,6 +455,11 @@ class PowerCoach(private val tracks: List<Track>) {
         if (track == null) ghosts.values.forEach { it.abort() }
         if (done != null) return say(done, now)
         if (arm(now)) return say(listOfNotNull("zaczynamy", if (goal.trial) Voice.lap(1, goal.laps) else null), now)
+        if (armed && now - powerAt > BLIND_S) {
+            advice = Advice.WAIT
+            clearLapse()
+            return emptyList()
+        }
         return decide(place, on, speed, now)
     }
 
@@ -665,7 +708,7 @@ class PowerCoach(private val tracks: List<Track>) {
         lastKmSaid = false
     }
 
-    /** Mocna jazda włącza trenera, dwie minuty luzu albo postój go wyciszają. Przy treningu na Karoo i w spokojny dzień czuwa cały czas. */
+    /** Mocna jazda włącza trenera, dwie minuty luzu albo postój go wyciszają. W wyścigu nie wycisza go nic aż do mety. Przy treningu na Karoo i w spokojny dzień czuwa cały czas. */
     private fun arm(now: Double): Boolean {
         if (finale == Finale.OVER) return false
         if (goal.kind != Goal.Kind.HARD) {
@@ -681,10 +724,18 @@ class PowerCoach(private val tracks: List<Track>) {
             armedAt = now - (window - 20)
             statusAt = now
             bias = 1.0
+            riding.clear()
             if (goal.trial) restart()
             return true
         }
-        if (armed && (power.isEmpty() || now - powerAt > 60 || covered >= 117 && mean(120.0, now) < 0.66 * goal.target || now - movedAt > 20)) {
+        val quit = when {
+            // Wyścig trwa do mety, cokolwiek się stanie: upadek, zator, korek na wąwozie.
+            goal.race && !goal.trial -> false
+            // Próbę kończy dopiero prawdziwe odpuszczenie, a nie chwila na podjeździe czy zjazd.
+            goal.trial -> now - movedAt > TRIAL_STOP_S || riding.size >= RIDING_S && riding.average() < 0.6 * goal.target
+            else -> power.isEmpty() || now - powerAt > 60 || covered >= 117 && mean(120.0, now) < 0.66 * goal.target || now - movedAt > 20
+        }
+        if (armed && quit) {
             armed = false
             lap.clear()
             power.clear()
@@ -963,6 +1014,13 @@ class PowerCoach(private val tracks: List<Track>) {
 
     companion object {
         const val WINDOW_S = 3.0
+
+        /** Tak długi postój kończy próbę wyścigu. Samego wyścigu nie kończy nic. */
+        const val TRIAL_STOP_S = 180.0
+        const val RIDING_S = 180
+
+        /** Bez odczytu mocy przez tyle sekund nie oceniam, tylko liczę kółka. */
+        const val BLIND_S = 2.5
         const val SOFT_S = 10.0
         const val SETTLE_S = 3.0
 

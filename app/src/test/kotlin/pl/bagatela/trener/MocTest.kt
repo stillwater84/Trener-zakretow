@@ -341,6 +341,42 @@ class MocTest {
         }
     }
 
+    /** Postoje na trasie, z pauzą Karoo i bez niej, nie zerują ani próby, ani wyścigu: jedno „zaczynamy”, wszystkie kółka i finisz. */
+    @Test fun stopsDoNotRestartRace() {
+        val points = asset("trzech_kroli_mapa.csv").lines().filter { it.startsWith("t,") }.map { r -> r.split(",").let { it[1].toDouble() to it[2].toDouble() } }
+        for (day in listOf("2027-01-02", "2027-01-10")) for (stop in listOf(5, 60, 150)) for (auto in listOf(true, false)) for (lost in listOf(false, true)) {
+            val laps = if (day == "2027-01-10") 4 else 1
+            val c = PowerCoach(listOf(track))
+            c.startRide()
+            val said = ArrayList<String>()
+            var t = 0.0
+            fun second(lat: Double, lng: Double, speed: Double, watts: Double?) {
+                t += 1
+                c.goal = Goal.pick(null, Goal.plan(null, next, day, c.near(t)), Rider.DEFAULT)
+                c.onHeart(170.0, t)
+                c.onPower(watts, t)
+                said += c.onLocation(lat, lng, speed, t, 0)
+            }
+            val path = points.takeLast(3) + (1..laps).flatMap { points } + points.take(40)
+            path.zipWithNext().forEachIndexed { i, (a, b) ->
+                val n = maxOf(1, (Math.hypot((b.first - a.first) * 110574, (b.second - a.second) * 69000) / 7).toInt())
+                for (k in 0 until n) second(a.first + (b.first - a.first) * k / n, a.second + (b.second - a.second) * k / n, 7.0, if (lost && i % 200 in 100..115) null else minOf(c.aim, 420.0))
+                // Dwa razy na kółku: raz w środku, raz na ostatnim kilometrze.
+                if (i % 411 == 200 || i % 411 == 345) {
+                    if (auto) {
+                        c.pause(t)
+                        repeat(stop) { t += 1; c.onPower(0.0, t) }
+                    } else repeat(stop) { second(b.first, b.second, 0.0, 0.0) }
+                }
+            }
+            val name = "$day $stop s, pauza $auto, zgubione waty $lost: $said"
+            assertEquals(name, 1, said.count { it == "zaczynamy" })
+            assertEquals(name, listOf("wszystko", "meta"), said.filter { it == "wszystko" || it == "meta" })
+            assertEquals(name, 1, said.count { it == "ostatnie_kolko" })
+            if (laps == 4) assertEquals(name, listOf("k2z4", "k3z4", "ostatnie_kolko"), said.filter { it in listOf("k2z4", "k3z4", "ostatnie_kolko") })
+        }
+    }
+
     @Test fun raceTargetIsLapAverage() = assertEquals(255.97, Goal.pick(null, DayPlan("Wyścig", null, race = true), Rider.DEFAULT).target, 0.01)
 
     @Test fun targetFollowsGrade() {

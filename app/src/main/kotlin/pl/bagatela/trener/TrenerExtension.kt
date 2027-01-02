@@ -74,7 +74,12 @@ class TrenerExtension : KarooExtension("trener", BuildConfig.VERSION_NAME) {
                     doping.startRide()
                     announce()
                 }
-                if (!recording) {
+                if (paused) {
+                    // Karoo samo robi pauzę przy każdym zatrzymaniu. Wyścig, próba i czas na segmencie idą wtedy dalej.
+                    tracker.reset()
+                    coach.pause(seconds())
+                    Store.saveHard(this, seconds())
+                } else if (!recording) {
                     tracker.reset()
                     coach.reset()
                     kom.reset()
@@ -95,13 +100,23 @@ class TrenerExtension : KarooExtension("trener", BuildConfig.VERSION_NAME) {
             }
         }
         consumers += karoo.addConsumer(OnStreamState.StartStreaming(DataType.Type.POWER)) { event: OnStreamState ->
-            val watts = event.value(DataType.Field.POWER)
+            val measured = event.value(DataType.Field.POWER)
             val now = seconds()
             worker.post {
+                // Zero watów przy kręcących się korbach to zgubiony sygnał miernika, a nie odpoczynek.
+                val watts = measured.takeUnless { it == 0.0 && cadence >= LOST_RPM && now - cadenceAt < 5 }
                 tracker.onPower(watts, now)
                 coach.onPower(watts, now)
                 doping.onPower(watts, now)
                 Store.onPower(this, watts, now, recording)?.let { say(listOf(it)) }
+            }
+        }
+        consumers += karoo.addConsumer(OnStreamState.StartStreaming(DataType.Type.CADENCE)) { event: OnStreamState ->
+            val rpm = event.value(DataType.Field.CADENCE)
+            val now = seconds()
+            worker.post {
+                cadence = rpm ?: 0.0
+                cadenceAt = now
             }
         }
         consumers += karoo.addConsumer(OnStreamState.StartStreaming(DataType.Type.HEART_RATE)) { event: OnStreamState ->
@@ -253,7 +268,7 @@ class TrenerExtension : KarooExtension("trener", BuildConfig.VERSION_NAME) {
         if (mode != lastMode) {
             lastMode = mode
             tracker.reset()
-            coach.reset()
+            coach.pause(now)
         }
         when (mode) {
             Mode.POWER -> onPowerMode(here, now)
@@ -303,6 +318,9 @@ class TrenerExtension : KarooExtension("trener", BuildConfig.VERSION_NAME) {
         say(listOf("gotowy", Store.condition(this).clip) + if (chosen) emptyList() else listOf("nie_wybrano"))
     }
 
+    private var cadence = 0.0
+    private var cadenceAt = -1e9
+
     /** Wyścig, na który trener jest ustawiony. */
     private var next: NextRace? = null
 
@@ -321,6 +339,7 @@ class TrenerExtension : KarooExtension("trener", BuildConfig.VERSION_NAME) {
     }
 
     private companion object {
+        private const val LOST_RPM = 50.0
         const val KOMS_URL = "https://raw.githubusercontent.com/stillwater84/Trener-zakretow/main/komy/komy.csv"
         const val RACE_URL = "https://raw.githubusercontent.com/stillwater84/Trener-zakretow/main/app/src/main/assets/wyscig.csv"
     }
