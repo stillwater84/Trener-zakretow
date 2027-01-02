@@ -78,6 +78,8 @@ class PodgladTest {
             "kom_brak" to KomTile.face(null),
             "kom_daleko" to KomTile.face(KomView(KomPhase.FAR, "Młynów – Gutów", 7260.0)),
             "kom_odpoczywaj" to KomTile.face(KomView(KomPhase.REST, "Młynów – Gutów", 4980.0, record = 224.0, watts = 270)),
+            "kom_wybor" to KomTile.face(KomView(KomPhase.FAR, "Bagatela? Bagatelka!", 7260.0, picked = true, choosing = true)),
+            "kom_wybrany" to KomTile.face(KomView(KomPhase.REST, "Młynów – Gutów", 980.0, record = 224.0, watts = 270, picked = true)),
             "kom_rozpedzaj" to KomTile.face(KomView(KomPhase.GO, "Młynów – Gutów", 97.0)),
             "kom_prowadzisz" to KomTile.face(KomView(KomPhase.ON, "XC → Trąba", -20.0, 640.0, eta = 82.0)),
             "kom_gonisz" to KomTile.face(KomView(KomPhase.ON, "XC → Trąba", 120.0, 1240.0, eta = 158.0)),

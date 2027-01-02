@@ -60,6 +60,7 @@ class TrenerExtension : KarooExtension("trener", BuildConfig.VERSION_NAME) {
         Store.power = { coach.view(seconds()) }
         kom = KomCoach(Store.koms(this))
         Store.kom = { kom.view }
+        Store.komBack = { worker.post { kom.back(seconds()) } }
         summaries = courses.associate { it.index to LapSummary(it.corners.size) }
 
         consumers += karoo.addConsumer { state: RideState ->
@@ -312,6 +313,7 @@ class TrenerExtension : KarooExtension("trener", BuildConfig.VERSION_NAME) {
         Store.say = null
         Store.power = null
         Store.kom = null
+        Store.komBack = null
         Trasy.now = null
         speaker.release()
         thread.quitSafely()

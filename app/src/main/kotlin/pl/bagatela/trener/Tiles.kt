@@ -179,6 +179,7 @@ class CornerTile(extension: String) : Tile(extension, "zakret") {
 
     /** Dotknięcie otwiera ekran ostatniego zakrętu, a przed pierwszym zakrętem listę tras. */
     override fun tap(context: Context): PendingIntent {
+        if (Store.enabled(context) && Store.mode(context) == Mode.KOM) return broadcast(context, 202, TapReceiver.KOM)
         val id = Store.lastCorner?.id ?: 0
         val intent = (if (id > 0) Intent(context, ZakretActivity::class.java).putExtra(ZakretActivity.CORNER, id) else Intent(context, MainActivity::class.java))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
@@ -322,11 +323,14 @@ class KomTile(extension: String) : Tile(extension, "kom") {
     override fun face(context: Context, now: Long) = face(Store.kom?.invoke())
     override fun sample() = face(KomView(KomPhase.ON, "XC → Trąba", -20.0, 640.0, eta = 82.0))
 
+    /** Każde dotknięcie cofa o jeden KOM. */
+    override fun tap(context: Context) = broadcast(context, 202, TapReceiver.KOM)
+
     /** Na segmencie tak jak na kafelku: plus to przewaga, minus to strata. */
     override fun value() = Store.kom?.invoke()?.let { if (it.phase == KomPhase.ON) -it.meters else it.meters } ?: 0.0
 
     companion object {
-        fun face(v: KomView?): Face = when (v?.phase) {
+        fun face(v: KomView?): Face = if (v?.choosing == true && v.phase != KomPhase.GO) Face(v.name, if (v.picked) "wybrany · dotknij: inny" else "automat · dotknij: inny", Color.rgb(190, 80, 0)) else when (v?.phase) {
             null, KomPhase.NONE -> Face("–", "brak KOM-u przed Tobą", Paints.IDLE, tag = "KOM")
             KomPhase.FAR -> before(v, Paints.IDLE)
             KomPhase.REST -> before(v, if (v.beside) Paints.RED else Paints.GREEN)
@@ -346,7 +350,7 @@ class KomTile(extension: String) : Tile(extension, "kom") {
         /** Przed startem: ile zostało, ile watów trzeba i przez jaki czas. Na wąskim kafelku bez czasu. */
         private fun before(v: KomView, back: Int): Face {
             val far = v.meters >= 1000
-            val way = Half(if (far) "KOM ZA KM" else "KOM ZA M", distance(v.meters).substringBefore(' '), back)
+            val way = Half((if (v.picked) "WYBRANY " else "KOM ZA ") + if (far) "KM" else "M", distance(v.meters).substringBefore(' '), back)
             val time = Half("REKORD", if (v.record > 0) clock(v.record.roundToInt()) else "–", back)
             if (v.watts == null) return Face("", "", back, halves = way to time)
             return Face("", "", back, halves = way to Half("WATY", "${v.watts}", back), third = time)

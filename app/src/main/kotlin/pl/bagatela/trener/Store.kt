@@ -64,6 +64,10 @@ object Store {
     @Volatile
     var kom: (() -> KomView)? = null
 
+    /** Dotknięcie kafelka KOM: poprzedni KOM. Podpina usługa. */
+    @Volatile
+    var komBack: (() -> Unit)? = null
+
     /** Segmenty do zdobycia: pobrane z internetu albo z dodatku, zależnie od tego, które są nowsze. */
     fun koms(context: Context): List<Kom> {
         val ready = asset(context, KOMS)

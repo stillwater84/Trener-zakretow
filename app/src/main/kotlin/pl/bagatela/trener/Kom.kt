@@ -149,6 +149,10 @@ data class KomView(
     val elapsed: Double = 0.0,
     /** Jedziesz obok śladu segmentu, więc Strava go nie zaliczy. Przed startem: trasa prowadzi obok. */
     val beside: Boolean = false,
+    /** KOM wybrany ręcznie, a nie pierwszy z kolei. */
+    val picked: Boolean = false,
+    /** Tuż po dotknięciu kafelka: widać nazwę wybranego KOM-u. */
+    val choosing: Boolean = false,
 )
 
 /** Zdarzenie warte dźwięku. */
@@ -168,7 +172,7 @@ class KomCoach(private val koms: List<Kom>) {
     /** Najbliższe minięcie startu: jego chwila to początek pomiaru, tak jak na Stravie. */
     private class Gate(var meters: Double = 1e9, var at: Double = 0.0)
 
-    private class Run(val kom: Kom, val stop: Stop?, val gate: Gate, var at: Double) {
+    private class Run(val kom: Kom, val stop: Stop?, val gate: Gate, var at: Double, val chosen: Boolean) {
         var lostSince: Double? = null
         var last = 0.0
 
@@ -197,6 +201,37 @@ class KomCoach(private val koms: List<Kom>) {
     private var run: Run? = null
     private var doneAt = -1e9
 
+    /** KOM wybrany dotknięciem kafelka. Null: kolejność z trasy. */
+    private var pick: Stop? = null
+    private var pickedAt = -1e9
+    private var speedNow = 0.0
+    private var toward = false
+
+    /** Kolejny KOM wstecz od tego, na który teraz prowadzę. Za pierwszym jest ostatni, a powrót na automatyczny wyłącza wybór. */
+    fun back(now: Double) {
+        // Na segmencie przypadkowe dotknięcie niczego nie psuje. Po zatrzymaniu można wybierać.
+        if (run != null && speedNow > STOPPED_MS) return
+        val here = before?.first
+        val all = candidates().let { c -> if (route != null) c else c.sortedBy { s -> here?.let { Line.meters(it, s.kom.line.start) } ?: 0.0 } }
+        if (all.isEmpty()) return
+        val at = position
+        val auto = all.firstOrNull { !it.gone && it !== run?.stop && !(route != null && at != null && at > it.at + 150) }
+        val from = pick ?: run?.stop ?: auto
+        val i = all.indexOf(from)
+        // Po ostatnim KOM-ie pierwsze dotknięcie wraca do ostatniego, a na segmencie wybiera ten, na którym stoję.
+        val next = if (pick == null && run != null) all[maxOf(i, 0)] else all[if (i <= 0) all.size - 1 else i - 1]
+        run?.let { it.gate.meters = 1e9 }
+        run = null
+        doneAt = -1e9
+        pickedAt = now
+        toward = false
+        pick = next.takeIf { it !== auto }?.also { it.rested = false; it.warned = false }
+        view = KomView(
+            KomPhase.FAR, next.kom.name, here?.let { Line.meters(it, next.kom.line.start) } ?: 0.0,
+            record = next.kom.seconds, watts = next.kom.watts, beside = next.beside, picked = pick != null, choosing = true,
+        )
+    }
+
     /** Bez wczytanej trasy szuka segmentów w pobliżu tylko w trybie KOM. */
     var roam = false
 
@@ -210,6 +245,7 @@ class KomCoach(private val koms: List<Kom>) {
 
     fun startRide() {
         reset()
+        pick = null
         position = null
         (stops + free).forEach { it.rested = false; it.warned = false; it.gone = false }
         view = KomView(KomPhase.NONE)
@@ -228,6 +264,7 @@ class KomCoach(private val koms: List<Kom>) {
         val key = polyline?.let { "$reversed$it" }
         if (key == routeText) return
         routeText = key
+        pick = null
         position = null
         val spots = polyline?.let { Line.decode(it) }.orEmpty().let { if (reversed) it.reversed() else it }
         route = if (spots.size > 1) Line(spots) else null
@@ -260,6 +297,7 @@ class KomCoach(private val koms: List<Kom>) {
 
     fun onLocation(lat: Double, lng: Double, speed: Double, now: Double): List<KomCue> {
         val here = Spot(lat, lng)
+        speedNow = speed
         val cues = ArrayList<KomCue>()
         passGates(here, now)
         follow(here)
@@ -307,20 +345,22 @@ class KomCoach(private val koms: List<Kom>) {
     private fun candidates() = if (route != null) stops else if (roam) free else emptyList()
 
     private fun start(here: Spot, now: Double, cues: MutableList<KomCue>): Boolean {
-        for (stop in candidates()) {
-            if (stop.gone && route == null) continue
+        for (stop in pick?.let { listOf(it) } ?: candidates()) {
+            val chosen = stop === pick
+            if (stop.gone && route == null && !chosen) continue
             val gate = gates.getValue(stop.kom)
             val gateM = if (stop.beside) NEAR_M else GATE_M
             if (gate.meters > gateM || now - gate.at > 40) continue
             // Ten sam segment może być na trasie kilka razy: liczy się tylko najbliższe miejsce.
-            if (route != null && (stop.gone || position?.let { kotlin.math.abs(it - stop.at) > 250 } == true)) continue
+            if (route != null && !chosen && (stop.gone || position?.let { kotlin.math.abs(it - stop.at) > 250 } == true)) continue
             val place = stop.kom.line.place(here, -1.0, 150.0) ?: continue
             if (place.off > gateM || place.at !in 8.0..150.0) continue
             // Dopóki do startu się zbliżam, to jadę pod prąd.
             if (Line.meters(here, stop.kom.line.start) < gate.meters + 5) continue
             stop.gone = true
             stop.retry = false
-            run = Run(stop.kom, stop, gate, place.at).also { it.last = now }
+            pick = null
+            run = Run(stop.kom, stop, gate, place.at, chosen).also { it.last = now }
             cues += KomCue.START
             show(run!!, now)
             return true
@@ -348,7 +388,7 @@ class KomCoach(private val koms: List<Kom>) {
         if (place.at < r.peak - BACK_M) {
             run = null
             r.gate.meters = 1e9
-            r.stop?.let { it.gone = false; it.retry = true }
+            r.stop?.let { it.gone = false; it.retry = true; if (r.chosen) { pick = it; it.warned = false } }
             view = KomView(KomPhase.NONE)
             return
         }
@@ -400,17 +440,24 @@ class KomCoach(private val koms: List<Kom>) {
     private fun approach(here: Spot, speed: Double, now: Double, cues: MutableList<KomCue>) {
         val next = if (route != null) {
             val at = position
-            // Start minięty bez wjazdu na segment przepada.
-            if (at != null && !away) stops.forEach { if (at > it.at + if (it.retry) it.kom.line.length else 150.0) it.gone = true }
-            stops.firstOrNull { !it.gone }?.let { it to if (at == null || away) Line.meters(here, it.kom.line.start) else maxOf(it.at - at, 0.0) }
+            // Start minięty bez wjazdu na segment czeka tylko wtedy, gdy wrócę przed niego. Pozycja na trasie, która
+            // przechodzi tędy kilka razy, potrafi przeskoczyć do przodu, więc niczego nie skreślam na stałe.
+            stops.firstOrNull { !it.gone && !(at != null && at > it.at + if (it.retry) it.kom.line.length else 150.0) }?.let { it to if (at == null || away) Line.meters(here, it.kom.line.start) else maxOf(it.at - at, 0.0) }
         } else {
             candidates().filter { !it.gone }.map { it to Line.meters(here, it.kom.line.start) }.minByOrNull { it.second }
         }
-        val (stop, meters) = next ?: run {
+        val target = pick?.let { it to Line.meters(here, it.kom.line.start) } ?: next
+        val (stop, meters) = target ?: run {
             if (now - doneAt > SHOW_S) view = KomView(KomPhase.NONE)
             return
         }
+        val chosen = stop === pick
+        if (chosen) before?.first?.let { from ->
+            // Do wybranego KOM-u wraca się często pod prąd: rozpęd dopiero po nawrocie, przed linią startu.
+            if (Line.meters(from, here) > 0.5) toward = !stop.kom.line.against(from, here) && (stop.kom.line.place(here)?.at ?: 0.0) < 5
+        }
         val phase = when {
+            chosen && !toward -> if (meters <= REST_M) KomPhase.REST else KomPhase.FAR
             meters <= GO_M + speed.coerceIn(0.0, 15.0) -> KomPhase.GO
             meters <= REST_M -> KomPhase.REST
             else -> KomPhase.FAR
@@ -426,13 +473,15 @@ class KomCoach(private val koms: List<Kom>) {
             stop.rested = true
             cues += if (stop.beside) KomCue.REST_BESIDE else KomCue.REST
         }
-        view = KomView(phase, stop.kom.name, meters, record = stop.kom.seconds, watts = stop.kom.watts, beside = stop.beside)
+        view = KomView(phase, stop.kom.name, meters, record = stop.kom.seconds, watts = stop.kom.watts, beside = stop.beside, picked = chosen, choosing = now - pickedAt < NAME_S)
     }
 
     companion object {
         const val REST_M = 5000.0
         const val GO_M = 100.0
         const val SHOW_S = 25.0
+        private const val NAME_S = 5.0
+        private const val STOPPED_MS = 2.0
         private const val PACE_S = 15.0
         /** Szerzej niż bramka startu: trasę biegnącą równolegle do segmentu też trzeba zauważyć i przed nią ostrzec. */
         private const val NEAR_M = 80.0

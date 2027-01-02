@@ -173,4 +173,87 @@ class KomTest {
             assertEquals(-6.0, cues.last().second.seconds, 2.5)
         }
     }
+
+    private fun spots(file: String) = File(file).readText().trim().split(" ").map { p -> p.split(",").let { Spot(it[0].toDouble(), it[1].toDouble()) } }
+
+    private class Rider(val coach: KomCoach) {
+        val cues = ArrayList<Pair<KomCue, String>>()
+        val seen = ArrayList<KomView>()
+        var t = 0.0
+
+        fun go(line: Line, from: Double, to: Double, v: Double) {
+            var at = from
+            while (if (to > from) at < to else at > to) {
+                val p = line.spotAt(at)
+                coach.onLocation(p.lat, p.lng, v, t).forEach { cues += it to coach.view.name }
+                seen += coach.view
+                at += if (to > from) v else -v
+                t += 1
+            }
+        }
+        fun starts() = cues.filter { it.first == KomCue.START }.map { it.second }
+    }
+
+    /** Piach, powrót pod linię, całe kółko poza śladem i dalej trasą, która kilka razy idzie tymi samymi drogami. Następne KOM-y nie mogą zniknąć. */
+    @Test fun lapOffRouteKeepsNextKoms() {
+        val route = Line(spots("src/test/trasa_proba.txt"))
+        val lap = Line(File("src/main/assets/trzech_kroli_mapa.csv").readText().lines().filter { it.startsWith("t,") }.map { r -> r.split(",").let { Spot(it[1].toDouble(), it[2].toDouble()) } })
+        val coach = KomCoach(koms)
+        coach.navigate(encode(spots("src/test/trasa_proba.txt")))
+        coach.startRide()
+        val sand = koms.first { it.name.contains("po piachu") }
+        val top = route.visits(sand.line.end, 30.0).first()
+        val r = Rider(coach)
+        r.go(route, 0.0, top + 20, 6.0)
+        r.go(lap, 385.0, 0.0, 4.0)
+        r.go(lap, 0.0, lap.length, 7.0)
+        val joint = route.visits(lap.start, 30.0).first { it > top + 3000 }
+        r.go(route, joint, route.length, 7.0)
+        assertEquals("${r.cues} ${coach.plan()}", listOf(sand.name, koms[0].name), r.starts())
+    }
+
+    /** Dotknięcie kafelka cofa do zrobionego KOM-u, dojazd pod prąd nie udaje startu, a po segmencie wraca automat. */
+    @Test fun goesBackToPreviousKom() {
+        val first = koms[0]
+        val step = 0.03
+        val second = Kom("dalszy", 100.0, "x", listOf(Spot(first.line.end.lat, first.line.end.lng + step), Spot(first.line.end.lat, first.line.end.lng + step + 0.01)), 300)
+        val path = (0..200).map { first.line.spotAt(first.line.length * it / 200) }
+        val way = listOf(Spot(path[0].lat, path[0].lng - 0.01)) + path + Spot(second.line.start.lat, second.line.start.lng) + second.line.end + Spot(second.line.end.lat, second.line.end.lng + 0.01)
+        for (route in listOf(true, false)) {
+            val line = Line(way)
+            val coach = KomCoach(listOf(first, second)).also { if (route) it.navigate(encode(way)) else it.roam = true; it.startRide() }
+            val a = line.visits(first.line.start, 30.0).first()
+            val b = a + first.line.length
+            val r = Rider(coach)
+            r.go(line, 0.0, b + 300, 8.0)
+            assertEquals(listOf(first.name), r.starts())
+            r.go(line, b + 300, b + 600, 8.0)
+            assertEquals("dalszy", coach.view.name)
+            coach.back(r.t)
+            assertTrue(coach.view.choosing && coach.view.picked)
+            assertEquals(first.name, coach.view.name)
+            r.cues.clear()
+            r.go(line, b + 600, a - 100, 6.0)
+            assertEquals("$route", emptyList<String>(), r.starts())
+            assertTrue("$route ${r.cues}", r.cues.none { it.first == KomCue.GO })
+            r.go(line, a - 100, line.length, 8.0)
+            assertEquals("$route ${r.cues}", listOf(first.name, "dalszy"), r.starts())
+            // W ruchu na segmencie dotknięcie niczego nie zmienia.
+            r.go(line, a - 100, a + 300, 8.0)
+        }
+    }
+
+    /** Kolejne dotknięcia przechodzą przez wszystkie KOM-y i wracają na automat. Nowa jazda zaczyna od automatu. */
+    @Test fun tapsGoAround() {
+        val coach = KomCoach(koms)
+        coach.navigate(encode(spots("src/test/trasa_proba.txt")))
+        coach.startRide()
+        val r = Rider(coach)
+        r.go(Line(spots("src/test/trasa_proba.txt")), 0.0, 300.0, 7.0)
+        val all = coach.plan().map { it.first }
+        val seen = (1..all.size).map { coach.back(r.t); coach.view.name to coach.view.picked }
+        assertEquals(all.drop(1).reversed() + all[0], seen.map { it.first })
+        assertEquals(List(all.size - 1) { true } + false, seen.map { it.second })
+        KomCoach(emptyList()).back(1.0)
+    }
 }
