@@ -530,7 +530,8 @@ class PowerCoach(private val tracks: List<Track>) {
             val plan = if (done == laps - 1) attack?.let { listOf("atak_za", "n${it.corner % Course.STEP}") }.orEmpty() else emptyList()
             return listOfNotNull(Voice.lap(done + 1, laps)) + over.orEmpty() + sum + plan
         }
-        if (done == laps - 1) {
+        // Próba na jedno kółko: dojazd do linii startu to jeszcze nie finisz.
+        if (done == laps - 1 && counters.getValue(track.index).fullAt(left)) {
             toFinish = left
             finish(track, on, forward, left, now)?.let { return it }
             if (!lastKmSaid && left in 900.0..1000.0) {

@@ -167,23 +167,29 @@ class TrenerExtension : KarooExtension("trener", BuildConfig.VERSION_NAME) {
         }
     }
 
-    /** Lista KOM-ów z GitHuba: nowe segmenty nie wymagają nowej wersji dodatku. */
+    /** Lista KOM-ów i ustawienia wyścigu z GitHuba: nowe segmenty i liczba kółek nie wymagają nowej wersji dodatku. */
     private fun refreshKoms() {
         val now = seconds()
         if (recording || paused || now - komsAt < 600) return
         komsAt = now
+        download(KOMS_URL) { text ->
+            if (Store.saveKoms(this, text)) {
+                kom = KomCoach(Store.koms(this)).also { it.navigate(navigation?.first, navigation?.second == true) }
+            }
+        }
+        download(RACE_URL) { text -> if (Store.saveRace(this, text)) next = Store.nextRace(this) }
+    }
+
+    private fun download(url: String, use: (String) -> Unit) {
         karoo.addConsumer(
-            OnHttpResponse.MakeHttpRequest(method = "GET", url = KOMS_URL),
-            onError = { message -> Log.w("Trener", "KOM-y: $message") },
+            OnHttpResponse.MakeHttpRequest(method = "GET", url = url),
+            onError = { message -> Log.w("Trener", "$url: $message") },
             onComplete = {},
         ) { event: OnHttpResponse ->
             val state = event.state
             if (state is HttpResponseState.Complete && state.statusCode == 200) worker.post {
-                val text = state.body?.let { Intervals.text(it) }.orEmpty()
-                // W trakcie jazdy lista się nie zmienia, żeby nie przerwać pomiaru.
-                if (!recording && !paused && Store.saveKoms(this, text)) {
-                    kom = KomCoach(Store.koms(this)).also { it.navigate(navigation?.first, navigation?.second == true) }
-                }
+                // W trakcie jazdy nic się nie zmienia, żeby nie przerwać pomiaru.
+                if (!recording && !paused) use(state.body?.let { Intervals.text(it) }.orEmpty())
             }
         }
     }
@@ -314,6 +320,7 @@ class TrenerExtension : KarooExtension("trener", BuildConfig.VERSION_NAME) {
 
     private companion object {
         const val KOMS_URL = "https://raw.githubusercontent.com/stillwater84/Trener-zakretow/main/komy/komy.csv"
+        const val RACE_URL = "https://raw.githubusercontent.com/stillwater84/Trener-zakretow/main/app/src/main/assets/wyscig.csv"
     }
 
     private fun seconds() = SystemClock.elapsedRealtime() / 1000.0

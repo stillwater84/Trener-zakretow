@@ -23,6 +23,7 @@ Dodatek do Hammerhead Karoo 3. Po każdym znanym zakręcie mówi w słuchawkach 
 - **Z wczytaną trasą** odległość liczy się po trasie, a kafelek i dźwięki działają w każdym trybie. Bez trasy trzeba wybrać tryb KOM i odległość jest w linii prostej.
 - **Od rozpędzania do mety** reszta trenera milczy. W czasie odpoczynku trener mocy popędza tylko na swojej trasie.
 - **Nowe segmenty:** droga wyłącznie ze śladu segmentu w Stravie, nie z mapy. dopisz wiersz w `komy/komy.csv` (na końcu waty, można je pominąć) i podnieś w nim numer wersji. Karoo pobierze listę przy starcie, bez nowej wersji dodatku.
+- **Wyścig i liczba kółek w próbie:** `app/src/main/assets/wyscig.csv`. Podnieś w nim wersję i dopisz [skip ci] w opisie zmiany, a Karoo też pobierze go samo.
 
 **Trzy tryby i włącznik:** kafelek „Trener: tryb” przełącza zakręty, moc i KOM, a „Trener: włącznik” ucisza wszystko. To samo jest na ekranie dodatku.
 

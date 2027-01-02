@@ -294,7 +294,7 @@ class MocTest {
                 t += 1
                 meters += step / n
                 val warm = meters < 5900
-                c.goal = Goal.pick(null, Goal.plan(null, next, "2027-01-01", c.near(t)), Rider.DEFAULT)
+                c.goal = Goal.pick(null, Goal.plan(null, next.copy(trialLaps = 2), "2027-01-01", c.near(t)), Rider.DEFAULT)
                 c.onHeart(if (warm) 130.0 else 173.0, t)
                 c.onPower(if (warm) (if (meters in 2000.0..3000.0) 255.0 else 120.0) else minOf(c.aim, 420.0), t)
                 said += c.onLocation(a.first + (b.first - a.first) * k / n, a.second + (b.second - a.second) * k / n, 7.0, t, 0)
@@ -304,6 +304,41 @@ class MocTest {
         // Pierwsze „zaczynamy” to mocny odcinek rozgrzewki, drugie to już próba.
         assertEquals(story.take(2) + story, said.filter { it in story })
         assertEquals("meta", said.last())
+    }
+
+    /** Próba na jedno kółko: piach na KOM-a, powrót pod linię i start z rozpędu. Dojazd do linii to jeszcze nie finisz. */
+    @Test fun trialOfOneLap() {
+        assertEquals(1, next.trialLaps)
+        val points = asset("trzech_kroli_mapa.csv").lines().filter { it.startsWith("t,") }.map { r -> r.split(",").let { it[1].toDouble() to it[2].toDouble() } }
+        val top = 25
+        // Zawrócenie na górze piachu, zjazd 300 m przed linię albo prosto na nią, potem pełne kółko i kawałek za metę.
+        for (before in listOf(1, 12, 25, 40)) for (rest in listOf(120.0, 200.0)) {
+            val c = PowerCoach(listOf(track))
+            c.startRide()
+            val said = ArrayList<String>()
+            var t = 0.0
+            fun ride(path: List<Pair<Double, Double>>, speed: Double, watts: () -> Double) {
+                for ((a, b) in path.zipWithNext()) {
+                    val step = Math.hypot((b.first - a.first) * 110574, (b.second - a.second) * 69000)
+                    val n = maxOf(1, (step / speed).toInt())
+                    for (k in 0 until n) {
+                        t += 1
+                        c.goal = Goal.pick(null, Goal.plan(null, next, "2027-01-02", c.near(t)), Rider.DEFAULT)
+                        c.onHeart(170.0, t)
+                        c.onPower(watts(), t)
+                        said += c.onLocation(a.first + (b.first - a.first) * k / n, a.second + (b.second - a.second) * k / n, speed, t, 0)
+                    }
+                }
+            }
+            for (i in 0 until 70) { t += 1; c.onPower(430.0, t) }
+            val back = (points.takeLast(before) + points.take(top))
+            ride(back.reversed(), 4.0) { rest }
+            ride(points.takeLast(before) + points + points.take(30), 7.0) { minOf(c.aim, 420.0) }
+            val story = listOf("ostatnie_kolko", "atak", "wszystko", "meta")
+            val heard = said.filter { it in story }
+            assertEquals("$before $rest $said", listOf("atak", "wszystko", "meta"), heard.filter { it != "ostatnie_kolko" })
+            assertEquals("meta", said.last())
+        }
     }
 
     @Test fun raceTargetIsLapAverage() = assertEquals(255.97, Goal.pick(null, DayPlan("Wyścig", null, race = true), Rider.DEFAULT).target, 0.01)

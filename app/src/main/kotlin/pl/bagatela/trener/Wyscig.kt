@@ -24,6 +24,9 @@ class LapCounter(private val length: Double) {
         last = null
     }
 
+    /** Czy najbliższe minięcie linii będzie pełnym kółkiem. left: metry do linii. */
+    fun fullAt(left: Double) = ridden + left >= PART * length
+
     /** at: metry od linii w kierunku jazdy. Zwraca true, gdy właśnie minęło pełne kółko. */
     fun move(at: Double): Boolean {
         val before = last

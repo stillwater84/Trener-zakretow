@@ -15,6 +15,7 @@ import android.widget.TextView
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -128,7 +129,10 @@ class PodgladTest {
         save(page(Robolectric.buildActivity(MainActivity::class.java).setup().get()), 480, null, "ekran_moc")
         Store.savePlan(context, LocalDate.now().toString(), DayPlan("Wyścig Trzech Króli", null, race = true, laps = 4, finish = 600.0))
         assertEquals(DayPlan("Wyścig Trzech Króli", null, race = true, laps = 4, finish = 600.0), Store.plan(context))
-        assertEquals(NextRace("2027-01-10", 0, 4, 0.0, 2), Store.nextRace(context))
+        assertEquals(NextRace("2027-01-10", 0, 4, 0.0, 1), Store.nextRace(context))
+        assertFalse(Store.saveRace(context, "# wersja 1\n2027-01-10,0,4,0,2"))
+        assertFalse(Store.saveRace(context, "# wersja 99\n404: Not Found"))
+        assertFalse(Store.saveRace(context, "# wersja 99\n2027-01-10,7,4,0,2"))
         save(page(Robolectric.buildActivity(MainActivity::class.java).setup().get()), 480, null, "ekran_wyscig")
         assertEquals(listOf("trener_wylaczony"), Store.setEnabled(context, false))
         assertTrue(Store.setMode(context, Mode.CORNERS).isEmpty())

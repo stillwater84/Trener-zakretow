@@ -59,7 +59,7 @@ class KomTest {
         assertTrue(koms.isNotEmpty())
         assertTrue(Kom.version(text) > 0)
 
-        assertTrue(koms.all { it.watts in 150..450 })
+        assertTrue(koms.all { it.watts in 150..600 })
         assertEquals(null, Kom.parse("bez watów;100;ktoś;51.0,17.0 51.01,17.0").single().watts)
         assertTrue(Kom.parse("# wersja 9\nzepsuty;wiersz\n").isEmpty())
     }

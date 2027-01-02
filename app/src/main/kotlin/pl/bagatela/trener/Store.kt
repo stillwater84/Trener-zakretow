@@ -34,6 +34,7 @@ object Store {
     private const val FILE = "przejazdy.csv"
     private const val LAPS = "kolka.csv"
     private const val KOMS = "komy.csv"
+    private const val RACE = "wyscig.csv"
 
     /** Czasy liczone od linii oficjalnego segmentu. Wersja 4.0 liczyła od innego miejsca, więc jej plik „duch.csv” pomijam. */
     private const val GHOST = "duch_segment.csv"
@@ -143,8 +144,22 @@ object Store {
         Track(it.index, asset(context, "${it.file}_mapa.csv"), it.corners, profile, slack)
     }
 
-    /** Wyścig, na który trener jest teraz ustawiony. */
-    fun nextRace(context: Context): NextRace? = runCatching { NextRace.parse(asset(context, "wyscig.csv")) }.getOrNull()
+    /** Wyścig, na który trener jest teraz ustawiony: z internetu albo z dodatku, zależnie od tego, co nowsze. */
+    fun nextRace(context: Context): NextRace? = runCatching {
+        val ready = asset(context, RACE)
+        val file = File(context.filesDir, RACE)
+        val mine = if (file.exists()) runCatching { file.readText() }.getOrDefault("") else ""
+        (if (Kom.version(mine) > Kom.version(ready)) NextRace.parse(mine) else null) ?: NextRace.parse(ready)
+    }.getOrNull()
+
+    /** Zapisuje pobrane ustawienia wyścigu. false: są uszkodzone, z nieznaną trasą albo nie są nowsze. */
+    fun saveRace(context: Context, text: String): Boolean {
+        val file = File(context.filesDir, RACE)
+        val known = maxOf(Kom.version(asset(context, RACE)), if (file.exists()) Kom.version(file.readText()) else 0)
+        val race = NextRace.parse(text) ?: return false
+        if (Kom.version(text) <= known || race.laps < 1 || race.trialLaps < 1 || courses(context).none { it.index == race.track }) return false
+        return runCatching { file.writeText(text) }.isSuccess
+    }
 
     /** Najlepsze kółka dla ducha: zapisane na Karoo, a dopóki ich nie ma, te z dodatku. */
     fun bests(context: Context): Map<Int, DoubleArray> {

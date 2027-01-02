@@ -85,7 +85,7 @@ class MainActivity : Activity() {
         val meters = goal.finish.toInt()
         val finish = if (meters == 0) "na linii kółka" else "${abs(meters)} m ${if (meters > 0) "za linią kółka" else "przed linią kółka"}"
         val attack = Finish.attack(Store.tracks(this).first(), goal.finish, true)
-        return (if (goal.trial) "Mocna jazda po tej trasie to próba wyścigu, w każdy dzień: " else "Wyścig: ") + "${goal.laps} ${if ((goal.laps ?: 0) in 2..4) "kółka" else "kółek"}, meta $finish." + (attack?.let { " Atak za zakrętem ${it.corner}, ${ui.num(it.left / 1000)} km przed metą." } ?: "")
+        return (if (goal.trial) "Mocna jazda po tej trasie to próba wyścigu, w każdy dzień: " else "Wyścig: ") + "${goal.laps} ${if (goal.laps == 1) "kółko" else if ((goal.laps ?: 0) in 2..4) "kółka" else "kółek"}, meta $finish." + (attack?.let { " Atak za zakrętem ${it.corner}, ${ui.num(it.left / 1000)} km przed metą." } ?: "")
     }
 
     private fun choice(options: List<Pair<String, Boolean>>, active: Int, pick: (Int) -> List<String>) {
